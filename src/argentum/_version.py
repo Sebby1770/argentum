@@ -1,3 +1,3 @@
 """Single source for the runtime version (kept in sync with pyproject.toml)."""
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"

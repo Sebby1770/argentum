@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Price a barrier, Asian, lookback, cliquet or digital under four models calibrated to the same option chain, and see the model risk — locally in Argentum Studio." />
+    <title>Exotics — Argentum</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <a class="wordmark" href="/"><span class="bar" aria-hidden="true"></span>Argentum</a>
+      <nav aria-label="Studio"></nav>
+    </header>
+    <main class="wrap desk" id="main">
+      <form class="panel" id="form">
+        <p class="eyebrow">Model risk</p>
+        <h1 class="desk-title">Same vanillas, different exotics.</h1>
+        <p class="note">Four models are calibrated to one option chain — flat Black–Scholes at the strike's implied vol, Dupire local vol from the eSSVI surface, Heston and Bates. They all reprice the vanilla. Then they price your exotic, and disagree.</p>
+        <label>Exotic
+          <select name="kind" id="kind">
+            <option value="up_and_out_call">Up-and-out call</option>
+            <option value="down_and_in_put">Down-and-in put</option>
+            <option value="asian_call">Arithmetic Asian call</option>
+            <option value="lookback_call">Floating lookback call</option>
+            <option value="cliquet">Cliquet (capped, floored)</option>
+            <option value="digital_call">Digital call</option>
+          </select>
+        </label>
+        <label>Expiry (years) <input name="texp" type="number" step="any" min="0.05" max="5" value="1" /></label>
+        <label data-for="up_and_out_call down_and_in_put asian_call digital_call">Strike <input name="strike" type="number" step="any" value="100" /></label>
+        <label data-for="up_and_out_call down_and_in_put">Barrier <input name="barrier" type="number" step="any" value="125" /></label>
+        <label data-for="cliquet">Periods <input name="periods" type="number" step="1" min="1" max="52" value="12" /></label>
+        <label data-for="cliquet">Local cap <input name="local_cap" type="number" step="any" value="0.03" /></label>
+        <label data-for="cliquet">Local floor <input name="local_floor" type="number" step="any" value="-0.03" /></label>
+        <label data-for="cliquet">Global floor <input name="global_floor" type="number" step="any" value="0" /></label>
+        <label>Paths <input name="n_paths" type="number" step="1000" min="1000" max="50000" value="20000" /></label>
+        <button class="btn" type="submit">Price under four models</button>
+        <p class="note">Uses the synthetic demo chain (spot 100). Daily monitoring; seeded, so reruns match.</p>
+        <p class="err" id="err" role="alert"></p>
+      </form>
+      <div>
+        <div class="metrics" id="metrics"></div>
+        <canvas class="chart" id="chart" width="900" height="280" aria-label="Exotic price by model with two-standard-error bars"></canvas>
+        <p class="note" id="summary"></p>
+        <div class="table-scroll"><table class="data" id="table"></table></div>
+      </div>
+    </main>
+    <footer>Argentum Exotics · local vol from eSSVI · Andersen QE Heston/Bates · Monte Carlo with standard errors</footer>
+    <script src="/chrome.js"></script>
+    <script src="/charts.js"></script>
+    <script src="/exotics.js"></script>
+  </body>
+</html>

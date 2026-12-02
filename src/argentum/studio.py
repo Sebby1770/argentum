@@ -39,7 +39,8 @@ from argentum.engines.fd import fd_price
 from argentum.engines.lsm import lsm_american
 from argentum.calibration.cos import FAMILIES, PRICE_FLOOR, calibrate_model
 from argentum.chain import chain_from_rows, check_arbitrage, demo_chain
-from argentum.models.ssvi import fit_ssvi
+from argentum.exotics import ExoticSpec, model_risk
+from argentum.models.ssvi import fit_essvi, fit_ssvi
 from argentum.engines.montecarlo import gbm_european
 from argentum.instruments.cds import CreditDefaultSwap
 from argentum.models.barriers import barrier_price
@@ -438,6 +439,7 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
     arbitrage = check_arbitrage(chain)
     k, t, iv = chain.log_moneyness, chain.texp, chain.iv
     ssvi = fit_ssvi(k, t, iv) if chain.size >= 5 else None
+    essvi = fit_essvi(k, t, iv, start=ssvi) if ssvi is not None else None
     fits = [calibrate_model(chain, fam) for fam in wanted]
 
     slices = []
@@ -454,10 +456,11 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
             "quotes": {"k": k[sel].tolist(), "iv": iv[sel].tolist(), "strike": chain.strike[sel].tolist()},
             "k": grid.tolist(),
         }
-        if ssvi is not None:
+        if ssvi is not None and essvi is not None:
             row["ssvi_iv"] = ssvi.implied_vol(grid, te).tolist()
+            row["essvi_iv"] = essvi.implied_vol(grid, te).tolist()
             try:
-                row["local_vol"] = ssvi.local_vol(grid, te).tolist()
+                row["local_vol"] = essvi.local_vol(grid, te).tolist()
             except InputError:
                 row["local_vol"] = None
         strikes = chain.forward(te) * np.exp(grid)
@@ -481,9 +484,32 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
         "expiries": chain.expiries.tolist(),
         "arbitrage": arbitrage,
         "ssvi": None if ssvi is None else {**ssvi.as_dict(), "certificate": ssvi.no_arbitrage()},
+        "essvi": None if essvi is None else {**essvi.as_dict(), "certificate": essvi.no_arbitrage()},
         "fits": sorted((fit.as_dict() for fit in fits), key=lambda f: f["rmse_vol"]),
         "slices": slices,
     }
+
+
+EXOTIC_PATH_LIMIT = 50_000
+
+
+def exotics_payload(values: dict[str, Any]) -> dict[str, Any]:
+    """One exotic under four chain-calibrated models (posted chain rows or the demo)."""
+    raw = values.get("rows")
+    if isinstance(raw, list) and raw:
+        if len(raw) > CHAIN_QUOTE_LIMIT:
+            raise InputError(f"Studio fits at most {CHAIN_QUOTE_LIMIT} quotes; trim the chain")
+        chain = chain_from_rows(raw, spot=_f(values, "spot", 100.0), rate=_f(values, "rate", 0.0), div=_f(values, "div", 0.0))
+    else:
+        chain = demo_chain()
+    spec_values = values.get("spec") if isinstance(values.get("spec"), dict) else values
+    spec = ExoticSpec.from_dict(spec_values)  # type: ignore[arg-type]
+    n_paths = int(_f(values, "n_paths", 20_000))
+    if not 1_000 <= n_paths <= EXOTIC_PATH_LIMIT:
+        raise InputError(f"n_paths must be between 1000 and {EXOTIC_PATH_LIMIT}")
+    report = model_risk(chain, spec, n_paths=n_paths, seed=int(_f(values, "seed", 7)))
+    report["spot"] = chain.spot
+    return report
 
 
 def _demo_book() -> Book:
@@ -921,6 +947,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self._json(risk_payload(qs))
                 elif path == "/api/chain":
                     self._json(chain_payload(qs))
+                elif path == "/api/exotics":
+                    self._json(exotics_payload(qs))
                 elif path == "/api/quote":
                     self._json(quote_payload(qs))
                 elif path == "/api/feed":
@@ -963,6 +991,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._json(risk_payload(body))
             elif parsed.path == "/api/chain":
                 self._json(chain_payload(body))
+            elif parsed.path == "/api/exotics":
+                self._json(exotics_payload(body))
             elif parsed.path == "/api/quote":
                 self._json(quote_payload(body))
             elif parsed.path == "/api/feed":
@@ -1016,6 +1046,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             "book": "book.html",
             "models": "models.html",
             "chain": "chain.html",
+            "exotics": "exotics.html",
             "surface": "surface.html",
             "connect": "index.html",
             "manifest.json": "manifest.json",

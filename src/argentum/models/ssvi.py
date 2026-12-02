@@ -247,3 +247,194 @@ def local_vol_grid(surface: SSVISurface, ks: Sequence[float], ts: Sequence[float
         "local_vol": surface.local_vol(kg, tg).tolist(),
         "implied_vol": surface.implied_vol(kg, tg).tolist(),
     }
+
+
+@dataclass(frozen=True)
+class ESSVISurface:
+    """Extended SSVI (Hendriks & Martini 2019): one (θ, ρ, ψ) per expiry.
+
+    Each expiry slice is an SSVI smile with its own correlation ρ_i and
+    curvature ψ_i = θ_i φ_i, so short-dated skew no longer has to share one ρ
+    with the long end. Between expiries θ, ψ and ρψ are linear in t; before the
+    first expiry the first slice is scaled down to t = 0.
+
+    Fitted slices satisfy, by construction, θ and ψ non-decreasing and
+    |Δ(ρψ)| ≤ Δψ (the Hendriks–Martini calendar condition), and the per-slice
+    butterfly bounds ψ(1+|ρ|) < 4, ψ²(1+|ρ|) ≤ 4θ are imposed in the fit.
+    :meth:`no_arbitrage` scans the density factor and ∂w/∂t numerically.
+    """
+
+    expiries: tuple[float, ...]
+    thetas: tuple[float, ...]
+    rhos: tuple[float, ...]
+    psis: tuple[float, ...]
+    meta: dict[str, Any] = field(default_factory=dict, compare=False)
+
+    def __post_init__(self) -> None:
+        t = np.asarray(self.expiries, dtype=float)
+        th, rh, ps = (np.asarray(x, dtype=float) for x in (self.thetas, self.rhos, self.psis))
+        if t.size == 0 or not (t.size == th.size == rh.size == ps.size):
+            raise InputError("eSSVI needs one (theta, rho, psi) per expiry")
+        if not all(np.all(np.isfinite(x)) for x in (t, th, rh, ps)):
+            raise InputError("eSSVI parameters must be finite")
+        if np.any(t <= 0.0) or np.any(np.diff(t) <= 0.0):
+            raise InputError("eSSVI expiries must be positive and strictly increasing")
+        if np.any(th <= 0.0) or np.any(ps <= 0.0) or np.any(np.abs(rh) >= 1.0):
+            raise InputError("eSSVI needs theta > 0, psi > 0 and |rho| < 1")
+
+    def _slice_params(self, t: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        tt = np.asarray(t, dtype=float)
+        xs = np.asarray(self.expiries)
+        th = np.asarray(self.thetas)
+        ps = np.asarray(self.psis)
+        pr = np.asarray(self.rhos) * ps
+        theta = np.interp(tt, np.concatenate([[0.0], xs]), np.concatenate([[0.0], th]))
+        slope = (th[-1] - (th[-2] if th.size > 1 else 0.0)) / (xs[-1] - (xs[-2] if xs.size > 1 else 0.0))
+        theta = np.where(tt > xs[-1], th[-1] + slope * (tt - xs[-1]), theta)
+        # Before the first expiry the whole first slice scales with t (shape fixed).
+        frac = np.clip(tt / xs[0], 0.0, 1.0)
+        psi = np.where(tt < xs[0], ps[0] * frac, np.interp(tt, xs, ps))
+        p = np.where(tt < xs[0], pr[0] * frac, np.interp(tt, xs, pr))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            rho = np.where(psi > 0.0, p / psi, self.rhos[0])
+        return theta, rho, psi
+
+    def total_variance(self, k: Any, t: Any) -> np.ndarray:
+        theta, rho, psi = self._slice_params(t)
+        kk = np.asarray(k, dtype=float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            phi = np.where(theta > 0.0, psi / theta, 0.0)
+        return 0.5 * theta * (1.0 + rho * phi * kk + np.sqrt((phi * kk + rho) ** 2 + 1.0 - rho**2))
+
+    def implied_vol(self, k: Any, t: Any) -> np.ndarray:
+        tt = np.asarray(t, dtype=float)
+        if np.any(tt <= 0.0):
+            raise InputError("implied vol needs t > 0")
+        return np.sqrt(self.total_variance(k, tt) / tt)
+
+    def _k_derivatives(self, k: Any, t: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        theta, rho, psi = self._slice_params(t)
+        kk = np.asarray(k, dtype=float)
+        phi = psi / theta
+        z = phi * kk + rho
+        s = np.sqrt(z * z + 1.0 - rho * rho)
+        w = 0.5 * theta * (1.0 + rho * phi * kk + s)
+        wk = 0.5 * theta * phi * (rho + z / s)
+        wkk = 0.5 * theta * phi * phi * (1.0 - rho * rho) / s**3
+        return w, wk, wkk
+
+    def density_factor(self, k: Any, t: Any) -> np.ndarray:
+        w, wk, wkk = self._k_derivatives(k, t)
+        kk = np.asarray(k, dtype=float)
+        return (1.0 - kk * wk / (2.0 * w)) ** 2 - 0.25 * wk * wk * (1.0 / w + 0.25) + 0.5 * wkk
+
+    def local_vol(self, k: Any, t: Any, *, dt: float = 1e-5) -> np.ndarray:
+        """Dupire local vol; ∂w/∂t by a central difference (one-sided at t ≤ dt)."""
+        tt = np.asarray(t, dtype=float)
+        if np.any(tt <= 0.0):
+            raise InputError("local vol needs t > 0")
+        lo = np.maximum(tt - dt, 0.5 * tt)
+        wt = (self.total_variance(k, tt + dt) - self.total_variance(k, lo)) / (tt + dt - lo)
+        g = self.density_factor(k, tt)
+        if np.any(g <= 0.0):
+            raise InputError("surface has butterfly arbitrage here: local vol undefined")
+        return np.sqrt(np.maximum(wt, 0.0) / g)
+
+    def no_arbitrage(self, k_range: tuple[float, float] = (-1.5, 1.5), n: int = 121) -> dict[str, Any]:
+        th, rh, ps = (np.asarray(x) for x in (self.thetas, self.rhos, self.psis))
+        pr = rh * ps
+        calendar = bool(
+            np.all(np.diff(th) >= -1e-14)
+            and np.all(np.diff(ps) >= -1e-14)
+            and np.all(np.abs(np.diff(pr)) <= np.diff(ps) + 1e-12)
+        )
+        butterfly = bool(np.all(ps * (1.0 + np.abs(rh)) < 4.0) and np.all(ps**2 * (1.0 + np.abs(rh)) <= 4.0 * th + 1e-12))
+        ks = np.linspace(k_range[0], k_range[1], n)
+        ts = np.unique(np.concatenate([np.asarray(self.expiries), np.linspace(1e-3, self.expiries[-1], 40)]))
+        kg, tg = np.meshgrid(ks, ts)
+        g_min = float(np.min(self.density_factor(kg, tg)))
+        w = self.total_variance(kg, tg)
+        cal_min = float(np.min(np.diff(w, axis=0))) if ts.size > 1 else 0.0
+        return {
+            "butterfly_condition": butterfly,
+            "calendar_condition": calendar,
+            "min_density_factor": g_min,
+            "min_calendar_step": cal_min,
+            "arbitrage_free": g_min >= -1e-10 and cal_min >= -1e-12,
+        }
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "expiries": list(self.expiries),
+            "thetas": list(self.thetas),
+            "rhos": list(self.rhos),
+            "psis": list(self.psis),
+            **self.meta,
+        }
+
+
+def fit_essvi(
+    k: Sequence[float] | np.ndarray,
+    t: Sequence[float] | np.ndarray,
+    iv: Sequence[float] | np.ndarray,
+    *,
+    weights: Sequence[float] | np.ndarray | None = None,
+    start: SSVISurface | None = None,
+) -> ESSVISurface:
+    """Fit eSSVI, starting from the SSVI fit (so it can only improve on it).
+
+    Parameters per expiry are increments — Δθ ≥ 0, Δψ ≥ 0 and Δ(ρψ) = c·Δψ
+    with |c| < 1 — which makes θ, ψ non-decreasing and |Δ(ρψ)| ≤ Δψ hold for
+    every iterate. The butterfly bounds enter as penalties.
+    """
+    from argentum.calibration import levenberg_marquardt
+
+    kk = np.asarray(k, dtype=float)
+    tt = np.asarray(t, dtype=float)
+    vv = np.asarray(iv, dtype=float)
+    base = start if start is not None else fit_ssvi(kk, tt, vv, weights=weights)
+    wts = np.ones_like(vv) if weights is None else np.asarray(weights, dtype=float)
+    expiries = np.unique(tt)
+    if not np.allclose(expiries, base.expiries):
+        raise InputError("the SSVI start must be fitted on the same expiries")
+    n = expiries.size
+    th0 = np.asarray(base.thetas)
+    ps0 = th0 * base.phi(th0)
+    d0 = np.diff(np.concatenate([[0.0], th0]))
+    a0 = np.diff(np.concatenate([[0.0], ps0]))
+    x0 = np.concatenate([np.maximum(d0, 1e-10), np.maximum(a0, 1e-10), np.full(n, base.rho)])
+    bounds = [(1e-10, 10.0)] * n + [(1e-10, 10.0)] * n + [(-0.995, 0.995)] * n
+
+    def build(x: np.ndarray) -> ESSVISurface:
+        th = np.cumsum(x[:n])
+        ps = np.cumsum(x[n : 2 * n])
+        pr = np.cumsum(x[2 * n :] * x[n : 2 * n])
+        rh = np.clip(pr / ps, -0.999, 0.999)
+        return ESSVISurface(tuple(expiries.tolist()), tuple(th.tolist()), tuple(rh.tolist()), tuple(ps.tolist()))
+
+    def residual(x: np.ndarray) -> np.ndarray:
+        surf = build(x)
+        err = (surf.implied_vol(kk, tt) - vv) * np.sqrt(wts)
+        th, rh, ps = np.asarray(surf.thetas), np.asarray(surf.rhos), np.asarray(surf.psis)
+        pen1 = np.maximum(0.0, ps * (1.0 + np.abs(rh)) - 3.999)
+        pen2 = np.maximum(0.0, ps**2 * (1.0 + np.abs(rh)) - 4.0 * th)
+        return np.concatenate([err, 1e3 * pen1, 1e3 * pen2])
+
+    x = levenberg_marquardt(residual, x0, bounds=bounds, maxiter=150, strict=False)
+    surf = build(x)
+    fitted = surf.implied_vol(kk, tt)
+    base_fit = base.implied_vol(kk, tt)
+    w_norm = np.maximum(wts, 1e-300)
+    rmse = float(np.sqrt(np.average((fitted - vv) ** 2, weights=w_norm)))
+    base_rmse = float(np.sqrt(np.average((base_fit - vv) ** 2, weights=w_norm)))
+    if rmse > base_rmse:  # LM is a descent method; guard anyway
+        th0c = tuple(th0.tolist())
+        surf = ESSVISurface(tuple(expiries.tolist()), th0c, tuple([base.rho] * n), tuple(ps0.tolist()))
+        fitted, rmse = base_fit, base_rmse
+    return ESSVISurface(
+        surf.expiries,
+        surf.thetas,
+        surf.rhos,
+        surf.psis,
+        meta={"rmse_vol": rmse, "n_quotes": int(vv.size), "max_abs_vol_error": float(np.max(np.abs(fitted - vv)))},
+    )

@@ -969,3 +969,8 @@ h2.sub {
   color: var(--paper-dim);
   margin: 24px 0 10px;
 }
+
+/* 1.8 — exotics page */
+label[hidden] {
+  display: none;
+}
