@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.0 — 2026-12-02
+
+Exotics and model risk on a calibrated surface.
+
+### Added
+- `models.ssvi.ESSVISurface` / `fit_essvi`: extended SSVI with its own (θ, ρ, ψ)
+  per expiry. Parameters are fitted as increments so θ and ψ never fall and
+  |Δ(ρψ)| ≤ Δψ (Hendriks–Martini) holds for every iterate; butterfly bounds are
+  imposed per slice. It starts from the SSVI fit, so it can only improve: on the
+  demo chain RMSE falls from 0.80 to 0.46 vol points (worst 3.8 → 1.9).
+- `engines.paths`: `local_vol_paths` (Dupire vol off an (e)SSVI surface),
+  `heston_paths` (Andersen QE with optional Bates jumps), `model_paths`, and a
+  20M-cell memory cap. Local-vol paths reprice the surface's vanillas within
+  0.05 vol points; Heston and Bates paths match COS within 4 standard errors.
+- `exotics`: up-and-out call, down-and-in put, arithmetic Asian, floating
+  lookback, locally-capped globally-floored cliquet and digital (`ExoticSpec`,
+  `payoff`, `price_on_paths`), and `model_risk(chain, spec)`: one exotic under
+  Black–Scholes at the strike vol, local vol, Heston and Bates, all calibrated
+  to the same chain and all repricing the vanilla.
+- Studio **Exotics** page and `/api/exotics`; the Chain page now shows eSSVI
+  beside SSVI and draws local vol from eSSVI.
+
 ## 1.7.0 — 2026-11-27
 
 From quoted prices to an arbitrage-free surface.

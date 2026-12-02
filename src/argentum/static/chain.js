@@ -13,7 +13,8 @@ const fileStatus = document.querySelector("#file-status");
 
 const COLORS = {
   quotes: "#ece6d8",
-  ssvi: "#c4a574",
+  ssvi: "rgba(196,165,116,0.55)",
+  essvi: "#e8d5a3",
   black_scholes: "rgba(236,230,216,0.45)",
   merton: "#8fb3a3",
   variance_gamma: "#b9c3cc",
@@ -24,6 +25,7 @@ const COLORS = {
 const LABELS = {
   quotes: "Quotes",
   ssvi: "SSVI",
+  essvi: "eSSVI",
   black_scholes: "Black–Scholes",
   merton: "Merton",
   variance_gamma: "Variance Gamma",
@@ -85,7 +87,10 @@ function seriesFor(slice) {
     out.push({ dots: true, xs: slice.quotes.k, ys: slice.quotes.iv.map((v) => v * 100), color: COLORS.quotes });
   }
   if (slice.ssvi_iv && !hidden.has("ssvi")) {
-    out.push({ ys: slice.ssvi_iv.map((v) => v * 100), color: COLORS.ssvi, width: 2 });
+    out.push({ ys: slice.ssvi_iv.map((v) => v * 100), color: COLORS.ssvi, width: 1.5 });
+  }
+  if (slice.essvi_iv && !hidden.has("essvi")) {
+    out.push({ ys: slice.essvi_iv.map((v) => v * 100), color: COLORS.essvi, width: 2 });
   }
   for (const [family, vols] of Object.entries(slice.models)) {
     if (hidden.has(family)) continue;
@@ -95,7 +100,7 @@ function seriesFor(slice) {
 }
 
 function paintLegend(slice) {
-  const keys = ["quotes", ...(slice.ssvi_iv ? ["ssvi"] : []), ...Object.keys(slice.models)];
+  const keys = ["quotes", ...(slice.ssvi_iv ? ["ssvi"] : []), ...(slice.essvi_iv ? ["essvi"] : []), ...Object.keys(slice.models)];
   legend.replaceChildren(
     ...keys.map((key) => {
       const button = document.createElement("button");
@@ -127,9 +132,9 @@ function paintCharts() {
       slice.k,
       [
         { ys: slice.local_vol.map((v) => v * 100), color: "#d67860", width: 2 },
-        { ys: slice.ssvi_iv.map((v) => v * 100), color: COLORS.ssvi },
+        { ys: (slice.essvi_iv || slice.ssvi_iv).map((v) => v * 100), color: COLORS.essvi },
       ],
-      { yLabel: "local (red) vs implied (gold) %", digits: 2, marker: 0 }
+      { yLabel: "eSSVI local (red) vs implied (gold) %", digits: 2, marker: 0 }
     );
   } else {
     localCanvas.getContext("2d").clearRect(0, 0, localCanvas.width, localCanvas.height);
@@ -150,6 +155,17 @@ function paintTables(data) {
       String(data.ssvi.n_quotes),
       "—",
       `ρ ${data.ssvi.rho.toFixed(3)} · η ${data.ssvi.eta.toFixed(3)} · γ ${data.ssvi.gamma.toFixed(3)}`,
+    ]);
+  }
+  if (data.essvi) {
+    const rhos = data.essvi.rhos.map((r) => r.toFixed(2)).join(" → ");
+    rowsOut.push([
+      "eSSVI surface",
+      vp(data.essvi.rmse_vol),
+      vp(data.essvi.max_abs_vol_error),
+      String(data.essvi.n_quotes),
+      "—",
+      `ρ by expiry ${rhos}`,
     ]);
   }
   for (const fit of data.fits) {
@@ -204,12 +220,12 @@ async function run() {
     return;
   }
   latest = payload;
-  const cert = payload.ssvi ? payload.ssvi.certificate : null;
+  const cert = payload.essvi ? payload.essvi.certificate : payload.ssvi ? payload.ssvi.certificate : null;
   metrics.replaceChildren(
     metric("Quotes", String(payload.n_quotes)),
     metric("Arbitrage", payload.arbitrage.arbitrage_free ? "none" : `${payload.arbitrage.n_violations} found`),
-    metric("SSVI RMSE", payload.ssvi ? vp(payload.ssvi.rmse_vol) : "—"),
-    metric("SSVI certificate", cert ? (cert.arbitrage_free && cert.butterfly_condition ? "arbitrage-free" : "check") : "—")
+    metric("eSSVI RMSE", payload.essvi ? vp(payload.essvi.rmse_vol) : "—"),
+    metric("Surface certificate", cert ? (cert.arbitrage_free && cert.butterfly_condition ? "arbitrage-free" : "check") : "—")
   );
   const best = payload.fits[0];
   summary.textContent =

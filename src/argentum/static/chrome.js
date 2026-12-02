@@ -10,6 +10,7 @@ const ARGENTUM_LINKS = [
   ["/credit", "Credit"],
   ["/models", "Models"],
   ["/chain", "Chain"],
+  ["/exotics", "Exotics"],
   ["/book", "Portfolio"],
   ["/docs", "Docs"],
 ];

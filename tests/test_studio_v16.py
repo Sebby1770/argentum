@@ -84,3 +84,20 @@ def test_chain_payload_validates_uploads():
         }
     )
     assert small["n_quotes"] == 9 and small["fits"][0]["family"] == "black_scholes"
+
+
+def test_exotics_payload_and_essvi_on_the_chain_page():
+    from argentum.studio import EXOTIC_PATH_LIMIT, chain_payload, exotics_payload
+
+    out = exotics_payload({"kind": "up_and_out_call", "texp": "1", "barrier": "125", "n_paths": "5000"})
+    json.dumps(out, allow_nan=False)
+    assert [r["model"] for r in out["rows"]] == ["black_scholes", "local_vol", "heston", "bates"]
+    assert out["spec"]["barrier"] == 125.0 and out["n_paths"] == 5000
+    nested = exotics_payload({"spec": {"kind": "asian_call", "texp": 0.5}, "n_paths": 2000})
+    assert nested["spec"]["kind"] == "asian_call"
+    for bad in ({"kind": "rainbow"}, {"kind": "asian_call", "n_paths": str(EXOTIC_PATH_LIMIT + 1)}, {"kind": "up_and_out_call"}):
+        with pytest.raises(InputError):
+            exotics_payload(bad)
+    chain = chain_payload({"models": "heston"})
+    assert chain["essvi"]["rmse_vol"] < chain["ssvi"]["rmse_vol"]
+    assert chain["essvi"]["certificate"]["arbitrage_free"] and "essvi_iv" in chain["slices"][0]

@@ -237,6 +237,32 @@ argentum chain examples/sample_chain.csv --spot 100 --rate 0.03 --div 0.01 --mod
 Studio's **Chain** page does it with charts: quotes as dots, SSVI and model
 smiles per expiry, local vs implied vol, and the arbitrage scan.
 
+## Exotics and model risk
+
+```python
+from argentum.chain import demo_chain
+from argentum.exotics import ExoticSpec, model_risk
+
+report = model_risk(demo_chain(), ExoticSpec("up_and_out_call", texp=1.0, strike=100, barrier=125))
+[(row["label"], round(row["price"], 3)) for row in report["rows"]]
+```
+
+Every model is calibrated to the same chain and reprices the vanilla with
+the exotic's strike and expiry; the exotic is where they part ways. On the
+bundled chain (one year, strike 100, 20,000 paths):
+
+| Exotic | BS at strike vol | Local vol (eSSVI) | Heston | Bates | Spread |
+|--------|-----------------:|------------------:|-------:|------:|-------:|
+| Up-and-out call, barrier 125 | 2.81 | 5.05 | 5.34 | 5.56 | 53% |
+| Cliquet, 12 × ±3%, floor 0 | 3.52 | 4.49 | 5.86 | 5.94 | 47% |
+| Digital call | 0.50 | 0.59 | 0.59 | 0.58 | 16% |
+| Arithmetic Asian call | 4.39 | 4.29 | 4.31 | 4.29 | 2% |
+
+The directions are the textbook ones: with a negative skew, flat vol
+overstates knock-outs and understates digitals, and local vol's flattening
+forward skew undervalues the cliquet relative to stochastic vol. Studio's
+**Exotics** page draws the same table with error bars.
+
 ## CLI
 
 ```text
@@ -260,14 +286,15 @@ src/argentum/
   termstructures/   yield curve, bootstrap, vol surface, hazard
   models/           BSM (+ vectorised chains), Black, Bachelier, SABR, SVI, COS engine
                     (Heston, Bates, Merton, VG, NIG), HW, trees, BS 1993/2002, exotics
-  engines/          finite difference, Monte Carlo, Longstaff–Schwartz
+  engines/          finite difference, Monte Carlo, Longstaff–Schwartz, local-vol / Heston / Bates paths
   instruments/      bond, swap, option, cap/floor, swaption, CDS, FX
   risk/             DV01, key-rate buckets, MC / historical VaR-ES, P&L explain
   calibration/      Levenberg–Marquardt; SABR / SVI fits; COS model calibration to chains
   feeds.py          demo, Stooq, vendor JSON, cache, circuit, ingest
   portfolio.py      validated CSV/JSON books and reproducible risk reports
   chain.py          option chains: load, implied vols, static-arbitrage scan
-  studio.py         local desk (Front, lab, smile, models, chain, book + VaR, watch, tape)
+  exotics.py        barrier / Asian / lookback / cliquet / digital payoffs and model_risk
+  studio.py         local desk (Front, lab, smile, models, chain, exotics, book + VaR, watch, tape)
   static/           packaged Studio HTML, CSS, JavaScript, and media
 ```
 
