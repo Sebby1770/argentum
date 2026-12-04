@@ -152,6 +152,7 @@ MODEL_LABELS = {
     "local_vol": "Local vol (eSSVI)",
     "heston": "Heston",
     "bates": "Bates",
+    "slv": "SLV",
 }
 
 
@@ -159,12 +160,17 @@ def model_risk(
     chain: Any,
     spec: ExoticSpec,
     *,
-    models: tuple[str, ...] = ("black_scholes", "local_vol", "heston", "bates"),
+    models: tuple[str, ...] = ("black_scholes", "local_vol", "slv", "heston", "bates"),
     n_paths: int = 20_000,
     n_steps: int | None = None,
     seed: int = 7,
+    mixing: float = 0.5,
 ) -> dict[str, Any]:
     """Price ``spec`` under each model, every model calibrated to ``chain``.
+
+    ``slv`` is stochastic local vol on the calibrated Heston dynamics with vol
+    of variance scaled by ``mixing`` and leverage fitted to the eSSVI surface
+    (0 = local vol, 1 = full stochastic vol), so it too reprices the smile.
 
     Each row also reprices the European vanilla with the exotic's strike and
     expiry on the same paths, beside the market (surface) value — the models
@@ -173,7 +179,8 @@ def model_risk(
     """
     from argentum.calibration.cos import calibrate_model
     from argentum.engines.paths import model_paths
-    from argentum.models.charfn import BlackScholesCF
+    from argentum.engines.slv import calibrate_slv, slv_paths
+    from argentum.models.charfn import BlackScholesCF, HestonCF
     from argentum.models.ssvi import fit_essvi
     from argentum.models.vectorized import price_array
 
@@ -188,26 +195,42 @@ def model_risk(
     vanilla_kind = "put" if spec.kind == "down_and_in_put" else "call"
     omega = -1.0 if vanilla_kind == "put" else 1.0
     market_vanilla = float(price_array(chain.spot, spec.strike, chain.rate, chain.div, strike_vol, spec.texp, vanilla_kind))
+    if not 0.0 <= mixing <= 1.0:
+        raise InputError("mixing must be in [0, 1]")
+    heston_fit = calibrate_model(chain, "heston") if {"heston", "slv"} & set(models) else None
     rows = []
     for name in models:
         calib: dict[str, Any] = {}
+        label = MODEL_LABELS[name]
         if name == "black_scholes":
             model: Any = BlackScholesCF(strike_vol)
             calib = {"vol": strike_vol}
         elif name == "local_vol":
             model = surface
             calib = {"rmse_vol": surface.meta["rmse_vol"]}
+        elif name == "slv":
+            assert heston_fit is not None and isinstance(heston_fit.model, HestonCF)
+            slv = calibrate_slv(
+                surface, heston_fit.model, chain.spot, chain.rate, chain.div, spec.texp,
+                mixing=mixing, n_particles=max(n_paths, 10_000), n_steps=steps, seed=seed + 1,
+            )
+            model = slv
+            label = f"SLV (η = {mixing:.2f})"
+            calib = {"mixing": mixing, "rmse_vol": surface.meta["rmse_vol"]}
         else:
-            fit = calibrate_model(chain, name)
+            fit = heston_fit if name == "heston" and heston_fit is not None else calibrate_model(chain, name)
             model = fit.model
             calib = {"rmse_vol": fit.rmse_vol, **fit.params}
-        paths = model_paths(model, chain.spot, chain.rate, chain.div, spec.texp, n_paths=n_paths, n_steps=steps, seed=seed)
+        if name == "slv":
+            paths = slv_paths(model, chain.spot, chain.rate, chain.div, n_paths=n_paths, n_steps=steps, seed=seed)
+        else:
+            paths = model_paths(model, chain.spot, chain.rate, chain.div, spec.texp, n_paths=n_paths, n_steps=steps, seed=seed)
         px, se = price_on_paths(spec, paths, chain.rate)
         van = math.exp(-chain.rate * spec.texp) * np.maximum(omega * (paths[:, -1] - spec.strike), 0.0)
         rows.append(
             {
                 "model": name,
-                "label": MODEL_LABELS[name],
+                "label": label,
                 "price": px,
                 "std_error": se,
                 "vanilla": float(van.mean()),
@@ -221,6 +244,7 @@ def model_risk(
         "n_paths": n_paths,
         "n_steps": steps,
         "seed": seed,
+        "mixing": mixing,
         "strike_vol": strike_vol,
         "market_vanilla": market_vanilla,
         "vanilla_kind": vanilla_kind,

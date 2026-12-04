@@ -91,7 +91,7 @@ def test_exotics_payload_and_essvi_on_the_chain_page():
 
     out = exotics_payload({"kind": "up_and_out_call", "texp": "1", "barrier": "125", "n_paths": "5000"})
     json.dumps(out, allow_nan=False)
-    assert [r["model"] for r in out["rows"]] == ["black_scholes", "local_vol", "heston", "bates"]
+    assert [r["model"] for r in out["rows"]] == ["black_scholes", "local_vol", "slv", "heston", "bates"]
     assert out["spec"]["barrier"] == 125.0 and out["n_paths"] == 5000
     nested = exotics_payload({"spec": {"kind": "asian_call", "texp": 0.5}, "n_paths": 2000})
     assert nested["spec"]["kind"] == "asian_call"
