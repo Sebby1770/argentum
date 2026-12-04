@@ -8,6 +8,7 @@ const smileCanvas = document.querySelector("#smile");
 const localCanvas = document.querySelector("#local");
 const fitsTable = document.querySelector("#fits");
 const arbTable = document.querySelector("#arb");
+const varianceTable = document.querySelector("#variance");
 const fileInput = document.querySelector("#chain-file");
 const fileStatus = document.querySelector("#file-status");
 
@@ -178,6 +179,17 @@ function paintTables(data) {
     const tr = document.createElement("tr");
     cells(tr, "td", values);
     fitsTable.appendChild(tr);
+  }
+
+  varianceTable.replaceChildren();
+  const vh = document.createElement("tr");
+  cells(vh, "th", ["expiry", "var-swap vol (eSSVI)", "ATM vol", "convexity", "VIX-style (quotes)"]);
+  varianceTable.appendChild(vh);
+  for (const v of data.variance || []) {
+    const tr = document.createElement("tr");
+    const pct = (x) => (x === null || !Number.isFinite(x) ? "—" : `${(x * 100).toFixed(2)}%`);
+    cells(tr, "td", [`${v.texp.toFixed(3)} y`, pct(v.vol), pct(v.atm_vol), `${(v.convexity * 100).toFixed(2)} vp`, pct(v.vix_style_vol)]);
+    varianceTable.appendChild(tr);
   }
 
   arbTable.replaceChildren();

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.9.0 — 2026-12-04
+
+Stochastic local vol and model-free variance.
+
+### Added
+- `engines.slv`: stochastic local volatility — Heston dynamics with the vol of
+  variance scaled by a mixing fraction η, and a leverage function calibrated to
+  an (e)SSVI surface by the particle method (Guyon & Henry-Labordère), so it
+  reprices every vanilla. η = 0 is local vol; raising η moves path-dependent
+  prices toward stochastic vol (demo cliquet 4.48 → 5.06 → 5.69).
+- `varswap`: `variance_swap_strike` (replication integral over a surface) and
+  `vix_style_variance` (CBOE discrete formula on one expiry's quotes).
+- `model_risk` prices SLV beside BS, local vol, Heston and Bates (`mixing=`).
+- Studio: SLV row and mixing input on Exotics; variance-swap strikes per expiry
+  (surface vs quoted strikes) on Chain.
+
 ## 1.8.0 — 2026-12-02
 
 Exotics and model risk on a calibrated surface.

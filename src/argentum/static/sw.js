@@ -1,4 +1,4 @@
-const CACHE = "argentum-studio-1.8";
+const CACHE = "argentum-studio-1.9";
 const ASSETS = ["/", "/styles.css", "/chrome.js", "/favicon.svg"];
 
 self.addEventListener("install", (event) => {

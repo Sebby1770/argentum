@@ -9,6 +9,7 @@ const table = document.querySelector("#table");
 const COLORS = {
   black_scholes: "rgba(236,230,216,0.6)",
   local_vol: "#e8d5a3",
+  slv: "#c9a0dc",
   heston: "#d67860",
   bates: "#7fb0d6",
 };
