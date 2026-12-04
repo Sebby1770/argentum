@@ -55,6 +55,10 @@
           <p>Barriers, Asians, lookbacks, cliquets and digitals priced under flat vol, eSSVI local vol, Heston and Bates — all calibrated to one chain, all repricing the vanilla. The spread between them is model risk.</p>
         </article>
         <article class="card">
+          <h3>Stochastic local vol</h3>
+          <p>Heston dynamics with leverage L² = σ<sub>LV</sub>² / E[V | S] fitted by the particle method, so it reprices the smile. Mixing η = 0 is local vol; η = 1 is full stochastic vol.</p>
+        </article>
+        <article class="card">
           <h3>Chain arbitrage</h3>
           <p>Every quote becomes a call price by parity, then: price bounds, verticals (slope between −DF and 0), butterflies (convexity) and calendars (total variance non-decreasing at fixed ln K/F).</p>
         </article>
@@ -82,7 +86,7 @@ python3 -m pytest -q
 python3 -m argentum vanilla --spot 100 --strike 100 --rate 0.05 --vol 0.2 --texp 1
 python3 -m argentum chain examples/sample_chain.csv --spot 100 --rate 0.03 --div 0.01</code></pre>
     </main>
-    <footer>Argentum Docs · v1.8</footer>
+    <footer>Argentum Docs · v1.9</footer>
     <script src="/chrome.js"></script>
   </body>
 </html>

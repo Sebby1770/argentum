@@ -19,7 +19,7 @@
       <form class="panel" id="form">
         <p class="eyebrow">Model risk</p>
         <h1 class="desk-title">Same vanillas, different exotics.</h1>
-        <p class="note">Four models are calibrated to one option chain — flat Black–Scholes at the strike's implied vol, Dupire local vol from the eSSVI surface, Heston and Bates. They all reprice the vanilla. Then they price your exotic, and disagree.</p>
+        <p class="note">Five models are calibrated to one option chain — flat Black–Scholes at the strike's implied vol, Dupire local vol from the eSSVI surface, stochastic local vol, Heston and Bates. They all reprice the vanilla. Then they price your exotic, and disagree.</p>
         <label>Exotic
           <select name="kind" id="kind">
             <option value="up_and_out_call">Up-and-out call</option>
@@ -37,8 +37,11 @@
         <label data-for="cliquet">Local cap <input name="local_cap" type="number" step="any" value="0.03" /></label>
         <label data-for="cliquet">Local floor <input name="local_floor" type="number" step="any" value="-0.03" /></label>
         <label data-for="cliquet">Global floor <input name="global_floor" type="number" step="any" value="0" /></label>
+        <label>SLV mixing η (0 = local vol, 1 = stochastic vol)
+          <input name="mixing" type="number" step="0.05" min="0" max="1" value="0.5" />
+        </label>
         <label>Paths <input name="n_paths" type="number" step="1000" min="1000" max="50000" value="20000" /></label>
-        <button class="btn" type="submit">Price under four models</button>
+        <button class="btn" type="submit">Price under five models</button>
         <p class="note">Uses the synthetic demo chain (spot 100). Daily monitoring; seeded, so reruns match.</p>
         <p class="err" id="err" role="alert"></p>
       </form>

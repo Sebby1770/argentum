@@ -258,6 +258,20 @@ bundled chain (one year, strike 100, 20,000 paths):
 | Digital call | 0.50 | 0.59 | 0.59 | 0.58 | 16% |
 | Arithmetic Asian call | 4.39 | 4.29 | 4.31 | 4.29 | 2% |
 
+Stochastic local vol sits between them by design: it reprices the same
+smile, and its mixing fraction η slides path-dependent prices from local vol
+(η = 0) toward stochastic vol (the cliquet goes 4.48 → 5.06 → 5.69 for
+η = 0, ½, 1). Variance-swap strikes come straight from the smile:
+
+```python
+from argentum.varswap import variance_swap_strike
+from argentum.models.ssvi import fit_essvi
+
+chain = demo_chain()
+surface = fit_essvi(chain.log_moneyness, chain.texp, chain.iv)
+variance_swap_strike(surface, 1.0)["vol"]   # 0.185 vs 0.167 ATM: the skew's convexity premium
+```
+
 The directions are the textbook ones: with a negative skew, flat vol
 overstates knock-outs and understates digitals, and local vol's flattening
 forward skew undervalues the cliquet relative to stochastic vol. Studio's
@@ -286,7 +300,7 @@ src/argentum/
   termstructures/   yield curve, bootstrap, vol surface, hazard
   models/           BSM (+ vectorised chains), Black, Bachelier, SABR, SVI, COS engine
                     (Heston, Bates, Merton, VG, NIG), HW, trees, BS 1993/2002, exotics
-  engines/          finite difference, Monte Carlo, Longstaff–Schwartz, local-vol / Heston / Bates paths
+  engines/          finite difference, Monte Carlo, Longstaff–Schwartz, local-vol / SLV / Heston / Bates paths
   instruments/      bond, swap, option, cap/floor, swaption, CDS, FX
   risk/             DV01, key-rate buckets, MC / historical VaR-ES, P&L explain
   calibration/      Levenberg–Marquardt; SABR / SVI fits; COS model calibration to chains
@@ -294,6 +308,7 @@ src/argentum/
   portfolio.py      validated CSV/JSON books and reproducible risk reports
   chain.py          option chains: load, implied vols, static-arbitrage scan
   exotics.py        barrier / Asian / lookback / cliquet / digital payoffs and model_risk
+  varswap.py        model-free variance-swap strikes (surface integral, VIX-style)
   studio.py         local desk (Front, lab, smile, models, chain, exotics, book + VaR, watch, tape)
   static/           packaged Studio HTML, CSS, JavaScript, and media
 ```

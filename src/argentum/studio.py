@@ -40,6 +40,7 @@ from argentum.engines.lsm import lsm_american
 from argentum.calibration.cos import FAMILIES, PRICE_FLOOR, calibrate_model
 from argentum.chain import chain_from_rows, check_arbitrage, demo_chain
 from argentum.exotics import ExoticSpec, model_risk
+from argentum.varswap import variance_swap_strike, vix_style_variance
 from argentum.models.ssvi import fit_essvi, fit_ssvi
 from argentum.engines.montecarlo import gbm_european
 from argentum.instruments.cds import CreditDefaultSwap
@@ -485,6 +486,7 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
         "arbitrage": arbitrage,
         "ssvi": None if ssvi is None else {**ssvi.as_dict(), "certificate": ssvi.no_arbitrage()},
         "essvi": None if essvi is None else {**essvi.as_dict(), "certificate": essvi.no_arbitrage()},
+        "variance": _variance_rows(chain, essvi),
         "fits": sorted((fit.as_dict() for fit in fits), key=lambda f: f["rmse_vol"]),
         "slices": slices,
     }
@@ -507,9 +509,26 @@ def exotics_payload(values: dict[str, Any]) -> dict[str, Any]:
     n_paths = int(_f(values, "n_paths", 20_000))
     if not 1_000 <= n_paths <= EXOTIC_PATH_LIMIT:
         raise InputError(f"n_paths must be between 1000 and {EXOTIC_PATH_LIMIT}")
-    report = model_risk(chain, spec, n_paths=n_paths, seed=int(_f(values, "seed", 7)))
+    mixing = _f(values, "mixing", 0.5)
+    report = model_risk(chain, spec, n_paths=n_paths, seed=int(_f(values, "seed", 7)), mixing=mixing)
     report["spot"] = chain.spot
     return report
+
+
+def _variance_rows(chain: Any, surface: Any) -> list[dict[str, Any]]:
+    """Variance-swap strike per expiry: replication over the surface vs the quoted strikes."""
+    if surface is None:
+        return []
+    rows = []
+    for te in chain.expiries:
+        te = float(te)
+        row: dict[str, Any] = dict(variance_swap_strike(surface, te, spot=chain.spot, rate=chain.rate, div=chain.div))
+        try:
+            row["vix_style_vol"] = vix_style_variance(chain, te)["vol"]
+        except InputError:
+            row["vix_style_vol"] = None
+        rows.append(row)
+    return rows
 
 
 def _demo_book() -> Book:
