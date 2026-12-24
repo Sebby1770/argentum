@@ -50,7 +50,8 @@ def variance_swap_strike(
     strikes = fwd * np.exp(k)
     vols = surface.implied_vol(k, texp)
     otm = price_array(spot, strikes, rate, div, vols, texp, np.where(k >= 0.0, "call", "put"))
-    integral = float(np.trapezoid(otm / strikes**2, strikes))
+    density = otm / strikes**2
+    integral = float(0.5 * np.sum((density[1:] + density[:-1]) * np.diff(strikes)))  # np.trapezoid needs NumPy 2
     variance = 2.0 * math.exp(rate * texp) * integral / texp
     atm_vol = float(surface.implied_vol(0.0, texp))
     return {

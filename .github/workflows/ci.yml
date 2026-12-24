@@ -17,3 +17,13 @@ jobs:
       - run: ruff check src tests
       - run: mypy src/argentum
       - run: pytest -q --cov=argentum --cov-report=term --cov-fail-under=75
+  oldest-numpy:
+    # pyproject promises numpy>=1.24; the matrix above always installs the newest one.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: pip install -e ".[dev]" "numpy==1.24.*"
+      - run: pytest -q

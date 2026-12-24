@@ -47,7 +47,8 @@ def test_jamshidian_matches_brute_force_integration_and_parity(shift):
     z = np.linspace(-10, 10, 40_001) * math.sqrt(zeta)
     density = np.exp(-0.5 * z * z / zeta) / math.sqrt(2 * math.pi * zeta)
     times, weights = _swap_terms(df, 5, 15, k, 2)
-    brute = np.trapezoid(np.maximum(_swap_value(MODEL, times, weights, zeta, z), 0) * density, z)
+    integrand = np.maximum(_swap_value(MODEL, times, weights, zeta, z), 0) * density
+    brute = np.sum(0.5 * (integrand[1:] + integrand[:-1]) * np.diff(z))
     payer = european_swaption(MODEL, df, 5, 15, k)
     assert payer == pytest.approx(brute, abs=1e-9)
     assert payer - european_swaption(MODEL, df, 5, 15, k, payer=False) == pytest.approx((fwd - k) * annuity, abs=1e-14)
