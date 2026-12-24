@@ -112,8 +112,8 @@ browser access and additional Host names remain opt-in.
 | Rates | Deposits, FRAs, vanilla IRS (dual curve), caps/floors, European swaptions | Log-discount bootstrap, Black-76, Bachelier, SABR |
 | Credit | CDS (protection, risky PV01, par, SNAC-style upfront) | Piecewise-constant hazard |
 | Bonds | Fixed, zero; dirty/clean, YTM, Mac/Mod duration, convexity, Z-spread | Discount curve + analytic YTM |
-| Vol | Sticky-strike surface, SABR smile, raw SVI, Heston | Hagan 2002, Gatheral, Fang–Oosterlee COS |
-| IR exotics | European ZBO under Hull–White 1F | Jamshidian |
+| Vol | Sticky-strike surface, SABR smile, raw SVI, SSVI / eSSVI, Heston, stochastic local vol, rough Bergomi | Hagan 2002, Gatheral, Fang–Oosterlee COS, particle method, hybrid scheme + conditional MC |
+| IR exotics | European ZBO and Bermudan swaptions under Hull–White 1F | Jamshidian, exact Gaussian rollback (LGM) |
 
 ## Design rules
 
@@ -293,7 +293,7 @@ deal["price"], deal["best_european"], deal["switch_value"], deal["boundary"][0][
 
 The model reprices all nine co-terminal Europeans exactly, so what is left,
 the switch value, depends only on mean reversion. Prices agree with
-Longstaff–Schwartz (−0.06 ± 0.10 bp over four seeds) and with the library's
+Longstaff–Schwartz (0.00 ± 0.08 bp over eight seeds) and with the library's
 separate zero-bond option formula to rounding error. Single curve, regular
 periods in year fractions.
 
@@ -310,11 +310,17 @@ atm_skew_term_structure(surface, [0.08, 0.25, 0.5])["implied_hurst"]
 rough = calibrate_rbergomi(chain, surface, max_texp=0.6)      # H, eta, rho by Monte Carlo
 ```
 
-Rough Bergomi makes the short-dated skew grow like T^(H−½). The tests check
-that calibration recovers H and ρ from a chain the model generated. The
-bundled chain comes from a *jump* model, and there rough Bergomi is not the
-best fit: about 0.5 vol points on the near-the-money short end, against 0.31 for
-Heston and 0.19 for Bates, which generated it.
+Rough Bergomi makes the short-dated skew grow like T^(H−½). Smiles are priced
+by conditional Monte Carlo, with a separate time grid for each expiry: rough
+paths converge slowly in the step, and ten steps leave a one-month smile up to
+a vol point out. Fitted to a chain the model generated, calibration recovers
+H = 0.1 to within 0.01 and ρ = −0.85 to within 0.06.
+
+The bundled chain comes from a *jump* model, and there rough Bergomi is not the
+best fit: 0.5 vol points on the 25 short-end quotes it uses, against 0.3 for
+Heston and 0.2 for Bates calibrated to the same quotes. It skips quotes more
+than three standard deviations from the forward, where too few simulated paths
+land to fit them reliably, and reports how many.
 
 ## CLI
 

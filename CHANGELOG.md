@@ -12,11 +12,23 @@ Rough volatility and Bermudan swaptions. No breaking API changes.
 - `calibrate_hull_white` fits (a, σ) to a swaption grid in normal vol;
   `calibrate_coterminal` reprices every co-terminal European exactly for a given
   mean reversion.
-- `models.rough`: rough Bergomi with the Bennedsen–Lunde–Pakkanen hybrid scheme;
-  `atm_skew_term_structure` estimates the Hurst exponent from a fitted surface;
-  `calibrate_rbergomi` fits (H, η, ρ) to a chain's short end by Monte Carlo.
+- `models.rough`: rough Bergomi with the Bennedsen–Lunde–Pakkanen hybrid scheme.
+  `rbergomi_smile` prices by conditional Monte Carlo on a separate time grid per
+  expiry; `atm_skew_term_structure` estimates the Hurst exponent from a fitted
+  surface; `calibrate_rbergomi` fits (H, η, ρ) to a chain's short end.
 - Studio: **Bermudan** page and `/api/bermudan`; optional Rough Bergomi fit and a
   market-roughness metric on the Chain page.
+- `engines.montecarlo.mean_and_error`: a mean and its standard error, with
+  antithetic pairs handled correctly.
+
+### Fixed
+- Standard errors from `gbm_european`, `lsm_american` and the Black–Scholes and
+  local-vol rows of `model_risk` treated antithetic pairs as independent, so they
+  came out too wide: 1.35× for an at-the-money call, 1.5× for an American put,
+  2.1× for a lookback. Prices are unchanged. `lsm_price` and `price_on_paths`
+  accept `antithetic=True` for your own mirrored paths.
+- `variance_swap_strike` failed on NumPy 1.x, which the package supports from
+  1.24. CI now runs the tests on that version too.
 
 ## 1.9.0 — 2026-12-04
 
