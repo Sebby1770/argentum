@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from argentum.errors import InputError
 from argentum.math.random import SobolEngine
 from argentum.math.special import norm_inv
 from argentum.models.heston import HestonParams
@@ -19,6 +20,26 @@ class MCResult:
     std_error: float
     n_paths: int
     engine: str = "mc_gbm"
+
+
+def mean_and_error(samples: np.ndarray, *, antithetic: bool = False) -> tuple[float, float]:
+    """Monte Carlo mean and its standard error.
+
+    Pass ``antithetic=True`` when the second half of ``samples`` mirrors the
+    first, the layout of every antithetic simulator in this library. Mirrored
+    samples are correlated, so each pair is averaged before the spread is
+    measured. Treating them as independent misstates the error: for payoffs
+    monotone in the noise it comes out too wide.
+    """
+    x = np.asarray(samples, dtype=float)
+    if antithetic:
+        half, odd = divmod(x.size, 2)
+        if odd:
+            raise InputError("antithetic samples must come in two equal halves")
+        x = 0.5 * (x[:half] + x[half:])
+    if x.size < 2:
+        return float(x.mean()), math.nan  # one draw says nothing about its own error
+    return float(x.mean()), float(x.std(ddof=1) / math.sqrt(x.size))
 
 
 def gbm_european(
@@ -35,6 +56,11 @@ def gbm_european(
     sobol: bool = True,
     seed: int = 7,
 ) -> MCResult:
+    """European option by simulating the terminal spot.
+
+    With Sobol points the standard error ignores the low-discrepancy gain, so
+    it is a conservative guide rather than an estimate.
+    """
     spot = require_positive("spot", spot)
     strike = require_positive("strike", strike)
     vol = require_non_negative("vol", vol)
@@ -61,8 +87,7 @@ def gbm_european(
     else:
         payoff = np.maximum(strike - st, 0.0)
     disc = math.exp(-rate * texp) * payoff
-    mean = float(disc.mean())
-    se = float(disc.std(ddof=1) / math.sqrt(disc.size))
+    mean, se = mean_and_error(disc, antithetic=antithetic)
     return MCResult(mean, se, int(disc.size), "mc_gbm")
 
 
