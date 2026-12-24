@@ -322,6 +322,9 @@ Heston and 0.2 for Bates calibrated to the same quotes. It skips quotes more
 than three standard deviations from the forward, where too few simulated paths
 land to fit them reliably, and reports how many.
 
+`implied_hurst` is the H a rough model would need to match the skew. It is not
+evidence of rough volatility: the bundled chain has none and still reads 0.06.
+
 ## CLI
 
 ```text

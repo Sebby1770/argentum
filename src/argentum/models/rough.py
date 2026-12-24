@@ -6,10 +6,10 @@ Bayer, Friz & Gatheral (2016)::
     v_t  = ξ₀(t) · exp(η Ŵ_t − ½ η² t^{2H})
     Ŵ_t  = √(2H) ∫₀ᵗ (t − s)^{H − ½} dW_s          (Var Ŵ_t = t^{2H})
 
-With ``H < ½`` volatility is *rough*: the at-the-money skew explodes like
-``T^{H − ½}`` as expiry shrinks, which is the short-dated put wing that no
-diffusive model in this library (Heston, SSVI, local vol away from the
-surface) reproduces from a single parameter set.
+With ``H < ½`` volatility is *rough*: the at-the-money skew grows like
+``T^{H − ½}`` as expiry shrinks. In Heston and Bates it levels off instead.
+SSVI's power-law form can match such a skew, but it is a surface, not a model of
+how volatility moves.
 
 Simulation uses the hybrid scheme of Bennedsen, Lunde & Pakkanen (2017)
 with κ = 1: the singular near-field of the Volterra kernel is drawn exactly
@@ -22,9 +22,8 @@ Smiles are priced by *conditional* Monte Carlo (Romano & Touzi 1997). Given the
 Brownian path W that drives volatility, ln S_T is normal, so each path
 contributes an exact Black–Scholes price instead of one noisy payoff.
 
-:func:`atm_skew_term_structure` measures the market's roughness directly: it
-fits ``|∂σ/∂k|₀ ∝ T^{H − ½}`` to a fitted surface, an estimate of H from the
-quotes alone. :func:`calibrate_rbergomi` fits (H, η, ρ) to a chain's short
+:func:`atm_skew_term_structure` fits ``|∂σ/∂k|₀ ∝ T^{H − ½}`` to a surface and
+reports the H a rough model would need to match it. :func:`calibrate_rbergomi` fits (H, η, ρ) to a chain's short
 end with common random numbers, taking ξ₀(t) from the surface's variance-swap
 curve, so the level of variance is given and only the smile's shape is fitted.
 """
@@ -246,8 +245,10 @@ def rbergomi_smile(
 def atm_skew_term_structure(surface: Any, expiries: np.ndarray, *, dk: float = 1e-3) -> dict[str, Any]:
     """ATM skew |∂σ/∂k| at each expiry and its power-law fit ``c · T^{H − ½}``.
 
-    Returns the implied Hurst exponent ``H = ½ + slope`` of log|skew| on
-    log T: the market's roughness read straight off a fitted surface.
+    ``implied_hurst`` is ½ plus the slope of log|skew| on log T, the H a rough
+    model would need. It describes the skew and does not show that volatility is
+    rough: mean reversion also makes the skew fade over quoted expiries. The
+    bundled Bates chain has no rough volatility and still reads H ≈ 0.06.
     """
     t = np.asarray(expiries, dtype=float)
     if t.size < 2 or np.any(t <= 0.0):

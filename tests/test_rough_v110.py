@@ -6,6 +6,7 @@ import pytest
 from argentum import InputError, price
 from argentum.chain import chain_from_rows, demo_chain
 from argentum.engines.montecarlo import mean_and_error
+from argentum.models.charfn import HestonCF, model_smile
 from argentum.models.rough import (
     RoughBergomi,
     _volterra_increments,
@@ -77,7 +78,8 @@ def test_demo_chain_fit_and_surface_roughness():
     assert fit.meta["n_skipped_far_wing"] > 0 and fit.meta["n_unresolved"] == 0
     assert len(fit.meta["used"]) == fit.meta["n_quotes"] and np.all(chain.texp[fit.meta["used"]] <= 0.6)
     rough = atm_skew_term_structure(surface, chain.expiries[chain.expiries <= 0.5])
-    assert rough["power_law_exponent"] < 0.0 and 0.0 < rough["implied_hurst"] < 0.5
+    # A Bates chain has no rough volatility, yet its skew fades like a small-H power law.
+    assert rough["power_law_exponent"] < 0.0 and rough["implied_hurst"] == pytest.approx(0.058, abs=0.01)
 
 
 def test_forward_variance_integrates_to_the_variance_swap_curve():
@@ -138,3 +140,12 @@ def test_reported_vol_error_matches_the_scatter_across_seeds():
     scatter = np.std([r["implied_vol"] for r in runs], axis=0, ddof=1)
     reported = np.mean([r["vol_std_error"] for r in runs], axis=0)
     assert np.all((reported / scatter > 0.75) & (reported / scatter < 1.35))
+
+
+def test_heston_skew_levels_off_where_the_rough_skew_keeps_growing():
+    heston, exps, skew = HestonCF(2.0, 0.04, 0.6, -0.7, 0.04), np.array([0.01, 0.02, 0.04]), []
+    for t in exps:
+        h = 0.01 * math.sqrt(t)
+        low, high = model_smile(heston, 100, 100 * np.exp(np.array([-h, h])), 0, 0, float(t), n_terms=2048)["implied_vol"]
+        skew.append(abs(high - low) / (2 * h))
+    assert np.polyfit(np.log(exps), np.log(skew), 1)[0] == pytest.approx(0.0, abs=0.06)  # rough: H - 1/2 = -0.4

@@ -14,10 +14,11 @@ Rough volatility and Bermudan swaptions. No breaking API changes.
   mean reversion.
 - `models.rough`: rough Bergomi with the Bennedsen–Lunde–Pakkanen hybrid scheme.
   `rbergomi_smile` prices by conditional Monte Carlo on a separate time grid per
-  expiry; `atm_skew_term_structure` estimates the Hurst exponent from a fitted
-  surface; `calibrate_rbergomi` fits (H, η, ρ) to a chain's short end.
-- Studio: **Bermudan** page and `/api/bermudan`; optional Rough Bergomi fit and a
-  market-roughness metric on the Chain page.
+  expiry; `atm_skew_term_structure` fits the ATM skew's power law and the Hurst
+  exponent it would imply; `calibrate_rbergomi` fits (H, η, ρ) to a chain's short
+  end.
+- Studio: **Bermudan** page and `/api/bermudan`; optional Rough Bergomi fit and an
+  ATM-skew decay metric on the Chain page.
 - `engines.montecarlo.mean_and_error`: a mean and its standard error, with
   antithetic pairs handled correctly.
 

@@ -251,7 +251,7 @@ async function run() {
     metric("Quotes", String(payload.n_quotes)),
     metric("Arbitrage", payload.arbitrage.arbitrage_free ? "none" : `${payload.arbitrage.n_violations} found`),
     metric("eSSVI RMSE", payload.essvi ? vp(payload.essvi.rmse_vol) : "—"),
-    metric("Market roughness H", payload.roughness ? payload.roughness.implied_hurst.toFixed(3) : "—"),
+    metric("ATM skew decay", payload.roughness ? `T^${payload.roughness.power_law_exponent.toFixed(2)}` : "—"),
     metric("Surface certificate", cert ? (cert.arbitrage_free && cert.butterfly_condition ? "arbitrage-free" : "check") : "—")
   );
   const best = payload.fits.find((fit) => !fit.note); // a partial fit is not ranked against full ones
