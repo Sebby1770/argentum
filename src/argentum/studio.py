@@ -488,22 +488,34 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
             ]
         if rough is not None and te <= rough_t + 1e-12:
             sm = rbergomi_smile(
-                rough, chain.spot, chain.rate, chain.div, np.array([te]), [strikes], n_paths=15_000, steps_per_year=120, seed=3
+                rough, chain.spot, chain.rate, chain.div, [te], [strikes], n_paths=10_000, n_steps=128, seed=3
             )[0]
             row["models"]["rough_bergomi"] = [None if not math.isfinite(v) else float(v) for v in sm["implied_vol"]]
         slices.append(row)
     fit_rows = sorted((fit.as_dict() for fit in fits), key=lambda f: f["rmse_vol"])
     if rough is not None:
-        # Listed last, not ranked: it is scored on far fewer, easier quotes.
+        # Listed last, not ranked: it is fitted to, and scored on, the short end alone.
+        # The other models' errors on those same quotes make the comparison fair.
+        used = np.asarray(rough.meta["used"], dtype=int)
+        otm_index = np.cumsum(chain.otm()) - 1  # calibrate_model reports on the OTM quotes only
+        same_quotes = []
+        for fit in fits:
+            gap = fit.model_iv[otm_index[used]] - iv[used]
+            gap = gap[np.isfinite(gap)]
+            if gap.size:
+                same_quotes.append({"family": fit.family, "rmse_vol": float(np.sqrt(np.mean(gap**2)))})
         fit_rows.append(
             {
                 "family": "rough_bergomi",
                 "params": {"H": rough.hurst, "eta": rough.eta, "rho": rough.rho},
                 "rmse_vol": rough.meta["rmse_vol"],
                 "max_abs_vol_error": rough.meta["max_abs_vol_error"],
-                "n_quotes": rough.meta["n_quotes"],
-                "n_below_precision": rough.meta["n_skipped_far_wing"],
-                "note": f"T ≤ {rough_t:g}y, near the money only",
+                "n_quotes": int(used.size),
+                "n_below_precision": rough.meta["n_unresolved"],
+                "note": "short end only",
+                "max_texp": rough_t,
+                "max_sd": rough.meta["max_sd"],
+                "same_quotes": sorted(same_quotes, key=lambda f: f["rmse_vol"]),
             }
         )
     return {

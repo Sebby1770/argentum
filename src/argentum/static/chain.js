@@ -7,6 +7,7 @@ const legend = document.querySelector("#legend");
 const smileCanvas = document.querySelector("#smile");
 const localCanvas = document.querySelector("#local");
 const fitsTable = document.querySelector("#fits");
+const fitsNote = document.querySelector("#fits-note");
 const arbTable = document.querySelector("#arb");
 const varianceTable = document.querySelector("#variance");
 const fileInput = document.querySelector("#chain-file");
@@ -184,6 +185,16 @@ function paintTables(data) {
     fitsTable.appendChild(tr);
   }
 
+  const partial = data.fits.find((fit) => fit.same_quotes);
+  fitsNote.hidden = !partial;
+  if (partial) {
+    const others = partial.same_quotes.map((o) => `${LABELS[o.family] || o.family} ${vp(o.rmse_vol)}`).join(", ");
+    fitsNote.textContent =
+      `${LABELS[partial.family]} is fitted only to the ${partial.n_quotes} quotes with T ≤ ${partial.max_texp} y ` +
+      `within ${partial.max_sd} standard deviations of the forward, so its error is not comparable with the rows above.` +
+      (others ? ` On those same quotes: ${others}.` : "");
+  }
+
   varianceTable.replaceChildren();
   const vh = document.createElement("tr");
   cells(vh, "th", ["expiry", "var-swap vol (eSSVI)", "ATM vol", "convexity", "VIX-style (quotes)"]);
@@ -243,7 +254,7 @@ async function run() {
     metric("Market roughness H", payload.roughness ? payload.roughness.implied_hurst.toFixed(3) : "—"),
     metric("Surface certificate", cert ? (cert.arbitrage_free && cert.butterfly_condition ? "arbitrage-free" : "check") : "—")
   );
-  const best = payload.fits[0];
+  const best = payload.fits.find((fit) => !fit.note); // a partial fit is not ranked against full ones
   summary.textContent =
     `Source: ${payload.source}. ${payload.expiries.length} expiries` +
     (payload.n_dropped ? `, ${payload.n_dropped} quote${payload.n_dropped === 1 ? "" : "s"} dropped` : "") +

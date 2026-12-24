@@ -113,6 +113,10 @@ def test_chain_payload_rough_bergomi_and_roughness():
     assert drawn and min(drawn) > 0.05  # no collapse to zero in the wings
     rough = [f for f in out["fits"] if f["family"] == "rough_bergomi"][0]
     assert 0.0 < rough["params"]["H"] <= 0.5 and rough["rmse_vol"] < 0.01
+    heston = out["fits"][0]
+    assert rough["note"] and rough["n_quotes"] < heston["n_quotes"]
+    same = {f["family"]: f["rmse_vol"] for f in rough["same_quotes"]}
+    assert set(same) == {"heston"} and 0.0 < same["heston"] < heston["rmse_vol"]  # scored on the easier quotes too
     assert 0.0 < out["roughness"]["implied_hurst"] < 0.5
     assert "rough_bergomi" in out["slices"][0]["models"] and "rough_bergomi" not in out["slices"][-1]["models"]
 
