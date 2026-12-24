@@ -22,6 +22,7 @@ const COLORS = {
   nig: "#a68fc4",
   heston: "#d67860",
   bates: "#7fb0d6",
+  rough_bergomi: "#9ed37a",
 };
 const LABELS = {
   quotes: "Quotes",
@@ -33,6 +34,7 @@ const LABELS = {
   nig: "NIG",
   heston: "Heston",
   bates: "Bates",
+  rough_bergomi: "Rough Bergomi",
 };
 
 let rows = null;
@@ -237,6 +239,7 @@ async function run() {
     metric("Quotes", String(payload.n_quotes)),
     metric("Arbitrage", payload.arbitrage.arbitrage_free ? "none" : `${payload.arbitrage.n_violations} found`),
     metric("eSSVI RMSE", payload.essvi ? vp(payload.essvi.rmse_vol) : "—"),
+    metric("Market roughness H", payload.roughness ? payload.roughness.implied_hurst.toFixed(3) : "—"),
     metric("Surface certificate", cert ? (cert.arbitrage_free && cert.butterfly_condition ? "arbitrage-free" : "check") : "—")
   );
   const best = payload.fits[0];
