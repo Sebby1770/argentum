@@ -175,7 +175,8 @@ function paintTables(data) {
     const params = Object.entries(fit.params)
       .map(([k, v]) => `${k} ${Number(v).toPrecision(3)}`)
       .join(" · ");
-    rowsOut.push([LABELS[fit.family] || fit.family, vp(fit.rmse_vol), vp(fit.max_abs_vol_error), String(fit.n_quotes), String(fit.n_below_precision), params]);
+    const name = LABELS[fit.family] || fit.family;
+    rowsOut.push([fit.note ? `${name} (${fit.note})` : name, vp(fit.rmse_vol), vp(fit.max_abs_vol_error), String(fit.n_quotes), String(fit.n_below_precision), params]);
   }
   for (const values of rowsOut) {
     const tr = document.createElement("tr");

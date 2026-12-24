@@ -41,6 +41,7 @@ from argentum.calibration.cos import FAMILIES, PRICE_FLOOR, calibrate_model
 from argentum.chain import chain_from_rows, check_arbitrage, demo_chain
 from argentum.exotics import ExoticSpec, model_risk
 from argentum.varswap import variance_swap_strike, vix_style_variance
+from argentum.models.lgm import bermudan_swaption, calibrate_coterminal, forward_swap
 from argentum.models.rough import atm_skew_term_structure, calibrate_rbergomi, rbergomi_smile
 from argentum.models.ssvi import fit_essvi, fit_ssvi
 from argentum.engines.montecarlo import gbm_european
@@ -491,8 +492,9 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
             )[0]
             row["models"]["rough_bergomi"] = [None if not math.isfinite(v) else float(v) for v in sm["implied_vol"]]
         slices.append(row)
-    fit_rows = [fit.as_dict() for fit in fits]
+    fit_rows = sorted((fit.as_dict() for fit in fits), key=lambda f: f["rmse_vol"])
     if rough is not None:
+        # Listed last, not ranked: it is scored on far fewer, easier quotes.
         fit_rows.append(
             {
                 "family": "rough_bergomi",
@@ -501,7 +503,7 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
                 "max_abs_vol_error": rough.meta["max_abs_vol_error"],
                 "n_quotes": rough.meta["n_quotes"],
                 "n_below_precision": rough.meta["n_skipped_far_wing"],
-                "note": f"short end only (T <= {rough_t:g}); Monte Carlo",
+                "note": f"T ≤ {rough_t:g}y, near the money only",
             }
         )
     return {
@@ -517,7 +519,7 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
         "ssvi": None if ssvi is None else {**ssvi.as_dict(), "certificate": ssvi.no_arbitrage()},
         "essvi": None if essvi is None else {**essvi.as_dict(), "certificate": essvi.no_arbitrage()},
         "variance": _variance_rows(chain, essvi),
-        "fits": sorted(fit_rows, key=lambda f: f["rmse_vol"]),
+        "fits": fit_rows,
         "roughness": roughness,
         "slices": slices,
     }
@@ -560,6 +562,50 @@ def _variance_rows(chain: Any, surface: Any) -> list[dict[str, Any]]:
             row["vix_style_vol"] = None
         rows.append(row)
     return rows
+
+
+def bermudan_payload(values: dict[str, Any]) -> dict[str, Any]:
+    """A co-terminal-calibrated Bermudan swaption on a two-parameter zero curve."""
+    short, long = _f(values, "short", 0.03), _f(values, "long", 0.04)
+    first, end = _f(values, "first", 1.0), _f(values, "end", 10.0)
+    if not (first >= 0.25 and end <= 40.0 and end - first >= 1.0):
+        raise InputError("need first >= 0.25y, end <= 40y and at least a one-year swap")
+    if abs((end - first) - round(end - first)) > 1e-9:
+        raise InputError("the swap must span a whole number of years")
+    if not (-0.02 <= short <= 0.2 and -0.02 <= long <= 0.2):
+        raise InputError("curve rates must be between -2% and 20%")
+    payer = _s(values, "side", "payer").lower() != "receiver"
+    reversion = _f(values, "mean_reversion", 0.03)
+    if not 0.0 <= reversion <= 0.5:
+        raise InputError("mean reversion must be between 0 and 0.5")
+    vol0, slope = _f(values, "vol_bp", 100.0) / 1e4, _f(values, "vol_slope_bp", -2.0) / 1e4
+
+    def df(t: float) -> float:
+        return math.exp(-(long + (short - long) * math.exp(-t / 5.0)) * t)
+
+    dates = [first + i for i in range(int(round(end - first)))]
+    atm = forward_swap(df, first, end)[0]
+    strike = atm if _s(values, "strike", "").strip() == "" else _f(values, "strike", atm)
+    vols = [vol0 + slope * (t - first) for t in dates]
+    if min(vols) <= 0.0:
+        raise InputError("the vol slope drives a normal vol to zero or below; flatten it")
+
+    def price(a: float) -> dict[str, Any]:
+        model = calibrate_coterminal(df, dates, end, strike, vols, mean_reversion=a)
+        return bermudan_swaption(model, df, dates, end, strike, payer=payer)
+
+    out = price(reversion)
+    sweep = [0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.15]
+    return {
+        **out,
+        "strike": strike,
+        "atm": atm,
+        "side": "payer" if payer else "receiver",
+        "mean_reversion": reversion,
+        "forwards": [forward_swap(df, t, end)[0] for t in dates],
+        "normal_vols": vols,
+        "sweep": {"mean_reversion": sweep, "price": [price(a)["price"] for a in sweep]},
+    }
 
 
 def _demo_book() -> Book:
@@ -997,6 +1043,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self._json(risk_payload(qs))
                 elif path == "/api/chain":
                     self._json(chain_payload(qs))
+                elif path == "/api/bermudan":
+                    self._json(bermudan_payload(qs))
                 elif path == "/api/exotics":
                     self._json(exotics_payload(qs))
                 elif path == "/api/quote":
@@ -1041,6 +1089,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._json(risk_payload(body))
             elif parsed.path == "/api/chain":
                 self._json(chain_payload(body))
+            elif parsed.path == "/api/bermudan":
+                self._json(bermudan_payload(body))
             elif parsed.path == "/api/exotics":
                 self._json(exotics_payload(body))
             elif parsed.path == "/api/quote":
@@ -1097,6 +1147,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             "models": "models.html",
             "chain": "chain.html",
             "exotics": "exotics.html",
+            "bermudan": "bermudan.html",
             "surface": "surface.html",
             "connect": "index.html",
             "manifest.json": "manifest.json",

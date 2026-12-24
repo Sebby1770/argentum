@@ -974,3 +974,10 @@ h2.sub {
 label[hidden] {
   display: none;
 }
+
+/* 2.0 — a row of exactly five metrics fills its line instead of orphaning one */
+@media (min-width: 1000px) {
+  .metrics:has(> :nth-child(5):last-child) {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}

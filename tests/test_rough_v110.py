@@ -92,3 +92,8 @@ def test_validation():
             RoughBergomi(**{"hurst": 0.1, "eta": 1.0, "rho": -0.5, "xi0": 0.04, **bad})
     with pytest.raises(InputError):
         rbergomi_smile(TRUE, 100, 0, 0, [0.0], [np.array([100.0])])
+
+
+def test_unresolved_far_strikes_get_nan_not_a_zero_vol():
+    sm = rbergomi_smile(TRUE, 100, 0, 0, [0.08], [np.array([40.0, 100.0, 200.0])], n_paths=4_000, seed=1)[0]
+    assert np.isnan(sm["implied_vol"][[0, 2]]).all() and sm["implied_vol"][1] > 0.1

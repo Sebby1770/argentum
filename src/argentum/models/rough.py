@@ -145,7 +145,8 @@ def rbergomi_smile(
 
     The grid runs to the last expiry with ``steps_per_year`` resolution and
     every expiry is read off the nearest grid point at or after it (expiries
-    are snapped onto the grid; the snapped time is reported).
+    are snapped onto the grid; the snapped time is reported). Strikes the
+    simulation cannot resolve get a NaN vol rather than a fictitious one.
     """
     from argentum.models.vectorized import implied_vol_array
 
@@ -170,6 +171,9 @@ def rbergomi_smile(
         price = pay.mean(axis=0)
         se = pay.std(axis=0) / math.sqrt(pay.shape[0])
         iv = implied_vol_array(price, spot, k, rate, div, t_grid, np.where(is_call, "call", "put"), errors="nan")
+        # A price within a few standard errors of zero has no usable vol: inverting
+        # it (or an exact 0 when no path reached the strike) would draw a false smile.
+        iv = np.where(price > 4.0 * se, iv, np.nan)
         out.append({"texp": t_grid, "strike": k, "price": price, "std_error": se, "implied_vol": iv})
     return out
 

@@ -55,6 +55,14 @@
           <p>Barriers, Asians, lookbacks, cliquets and digitals priced under flat vol, eSSVI local vol, Heston and Bates — all calibrated to one chain, all repricing the vanilla. The spread between them is model risk.</p>
         </article>
         <article class="card">
+          <h3>Rough volatility</h3>
+          <p>Rough Bergomi by the hybrid scheme: with H &lt; ½ the at-the-money skew grows like T<sup>H−½</sup> as expiry shrinks. Calibrated to the short end, with forward variance from the variance-swap curve.</p>
+        </article>
+        <article class="card">
+          <h3>Bermudan swaptions</h3>
+          <p>Hull–White in LGM form: deflated prices are martingales in one driftless Gaussian state, so each rollback is a single exact integral. Calibrated so every co-terminal European reprices; mean reversion then sets the switch value.</p>
+        </article>
+        <article class="card">
           <h3>Stochastic local vol</h3>
           <p>Heston dynamics with leverage L² = σ<sub>LV</sub>² / E[V | S] fitted by the particle method, so it reprices the smile. Mixing η = 0 is local vol; η = 1 is full stochastic vol.</p>
         </article>
@@ -86,7 +94,7 @@ python3 -m pytest -q
 python3 -m argentum vanilla --spot 100 --strike 100 --rate 0.05 --vol 0.2 --texp 1
 python3 -m argentum chain examples/sample_chain.csv --spot 100 --rate 0.03 --div 0.01</code></pre>
     </main>
-    <footer>Argentum Docs · v1.9</footer>
+    <footer>Argentum Docs · v2.0</footer>
     <script src="/chrome.js"></script>
   </body>
 </html>

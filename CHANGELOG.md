@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.0 — 2026-12-24
+
+Rough volatility and Bermudan swaptions. No breaking API changes.
+
+### Added
+- `models.lgm`: one-factor Hull–White in Hagan's LGM form. `bermudan_swaption`
+  rolls back between exercise dates by one exact Gaussian convolution (no time
+  stepping) and returns the price, the co-terminal Europeans, the switch value
+  and the critical swap rate at each date. `european_swaption` uses Jamshidian.
+- `calibrate_hull_white` fits (a, σ) to a swaption grid in normal vol;
+  `calibrate_coterminal` reprices every co-terminal European exactly for a given
+  mean reversion.
+- `models.rough`: rough Bergomi with the Bennedsen–Lunde–Pakkanen hybrid scheme;
+  `atm_skew_term_structure` estimates the Hurst exponent from a fitted surface;
+  `calibrate_rbergomi` fits (H, η, ρ) to a chain's short end by Monte Carlo.
+- Studio: **Bermudan** page and `/api/bermudan`; optional Rough Bergomi fit and a
+  market-roughness metric on the Chain page.
+
 ## 1.9.0 — 2026-12-04
 
 Stochastic local vol and model-free variance.
