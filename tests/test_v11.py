@@ -1,3 +1,4 @@
+import argentum
 from argentum.book import Book, VanillaPosition
 from argentum.models.barriers import barrier_price
 from argentum.models.black_scholes import price as bs
@@ -78,7 +79,7 @@ def test_studio_smile_and_bond():
 
 def test_health_and_extras():
     h = health_payload()
-    assert h["ok"] and h["version"].startswith("1.")
+    assert h["ok"] and h["version"] == argentum.__version__
     extra = extras_payload({})
     assert extra["floating_lookback_call"] > extra["vanilla"]
 

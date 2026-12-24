@@ -41,6 +41,8 @@ from argentum.calibration.cos import FAMILIES, PRICE_FLOOR, calibrate_model
 from argentum.chain import chain_from_rows, check_arbitrage, demo_chain
 from argentum.exotics import ExoticSpec, model_risk
 from argentum.varswap import variance_swap_strike, vix_style_variance
+from argentum.models.lgm import bermudan_swaption, calibrate_coterminal, forward_swap
+from argentum.models.rough import atm_skew_term_structure, calibrate_rbergomi, rbergomi_smile
 from argentum.models.ssvi import fit_essvi, fit_ssvi
 from argentum.engines.montecarlo import gbm_european
 from argentum.instruments.cds import CreditDefaultSwap
@@ -433,15 +435,26 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
     wanted = values.get("models", ["heston", "bates"])
     if isinstance(wanted, str):
         wanted = [m.strip() for m in wanted.split(",") if m.strip()]
-    if not isinstance(wanted, list) or any(m not in FAMILIES for m in wanted):
-        raise InputError(f"models must be a list drawn from {sorted(FAMILIES)}")
-    wanted = list(dict.fromkeys(wanted))[: len(FAMILIES)]
+    allowed = set(FAMILIES) | {"rough_bergomi"}
+    if not isinstance(wanted, list) or any(m not in allowed for m in wanted):
+        raise InputError(f"models must be a list drawn from {sorted(allowed)}")
+    want_rough = "rough_bergomi" in wanted
+    wanted = [m for m in dict.fromkeys(wanted) if m != "rough_bergomi"]
 
     arbitrage = check_arbitrage(chain)
     k, t, iv = chain.log_moneyness, chain.texp, chain.iv
     ssvi = fit_ssvi(k, t, iv) if chain.size >= 5 else None
     essvi = fit_essvi(k, t, iv, start=ssvi) if ssvi is not None else None
     fits = [calibrate_model(chain, fam) for fam in wanted]
+    rough = None
+    rough_t = 0.0
+    if want_rough and essvi is not None and chain.expiries[0] <= 0.6:
+        rough_t = float(min(0.6, chain.expiries[-1]))
+        rough = calibrate_rbergomi(chain, essvi, max_texp=rough_t)
+    roughness = None
+    if essvi is not None and chain.expiries.size >= 2:
+        short = chain.expiries[chain.expiries <= 0.5]
+        roughness = atm_skew_term_structure(essvi, short if short.size >= 2 else chain.expiries)
 
     slices = []
     for te in chain.expiries:
@@ -473,7 +486,38 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
                 None if (not math.isfinite(v) or px <= PRICE_FLOOR * chain.spot) else float(v)
                 for v, px in zip(smile["implied_vol"], otm)
             ]
+        if rough is not None and te <= rough_t + 1e-12:
+            sm = rbergomi_smile(
+                rough, chain.spot, chain.rate, chain.div, [te], [strikes], n_paths=10_000, n_steps=128, seed=3
+            )[0]
+            row["models"]["rough_bergomi"] = [None if not math.isfinite(v) else float(v) for v in sm["implied_vol"]]
         slices.append(row)
+    fit_rows = sorted((fit.as_dict() for fit in fits), key=lambda f: f["rmse_vol"])
+    if rough is not None:
+        # Listed last, not ranked: it is fitted to, and scored on, the short end alone.
+        # The other models' errors on those same quotes make the comparison fair.
+        used = np.asarray(rough.meta["used"], dtype=int)
+        otm_index = np.cumsum(chain.otm()) - 1  # calibrate_model reports on the OTM quotes only
+        same_quotes = []
+        for fit in fits:
+            gap = fit.model_iv[otm_index[used]] - iv[used]
+            gap = gap[np.isfinite(gap)]
+            if gap.size:
+                same_quotes.append({"family": fit.family, "rmse_vol": float(np.sqrt(np.mean(gap**2)))})
+        fit_rows.append(
+            {
+                "family": "rough_bergomi",
+                "params": {"H": rough.hurst, "eta": rough.eta, "rho": rough.rho},
+                "rmse_vol": rough.meta["rmse_vol"],
+                "max_abs_vol_error": rough.meta["max_abs_vol_error"],
+                "n_quotes": int(used.size),
+                "n_below_precision": rough.meta["n_unresolved"],
+                "note": "short end only",
+                "max_texp": rough_t,
+                "max_sd": rough.meta["max_sd"],
+                "same_quotes": sorted(same_quotes, key=lambda f: f["rmse_vol"]),
+            }
+        )
     return {
         "source": source,
         "spot": chain.spot,
@@ -487,7 +531,8 @@ def chain_payload(values: dict[str, Any]) -> dict[str, Any]:
         "ssvi": None if ssvi is None else {**ssvi.as_dict(), "certificate": ssvi.no_arbitrage()},
         "essvi": None if essvi is None else {**essvi.as_dict(), "certificate": essvi.no_arbitrage()},
         "variance": _variance_rows(chain, essvi),
-        "fits": sorted((fit.as_dict() for fit in fits), key=lambda f: f["rmse_vol"]),
+        "fits": fit_rows,
+        "roughness": roughness,
         "slices": slices,
     }
 
@@ -529,6 +574,50 @@ def _variance_rows(chain: Any, surface: Any) -> list[dict[str, Any]]:
             row["vix_style_vol"] = None
         rows.append(row)
     return rows
+
+
+def bermudan_payload(values: dict[str, Any]) -> dict[str, Any]:
+    """A co-terminal-calibrated Bermudan swaption on a two-parameter zero curve."""
+    short, long = _f(values, "short", 0.03), _f(values, "long", 0.04)
+    first, end = _f(values, "first", 1.0), _f(values, "end", 10.0)
+    if not (first >= 0.25 and end <= 40.0 and end - first >= 1.0):
+        raise InputError("need first >= 0.25y, end <= 40y and at least a one-year swap")
+    if abs((end - first) - round(end - first)) > 1e-9:
+        raise InputError("the swap must span a whole number of years")
+    if not (-0.02 <= short <= 0.2 and -0.02 <= long <= 0.2):
+        raise InputError("curve rates must be between -2% and 20%")
+    payer = _s(values, "side", "payer").lower() != "receiver"
+    reversion = _f(values, "mean_reversion", 0.03)
+    if not 0.0 <= reversion <= 0.5:
+        raise InputError("mean reversion must be between 0 and 0.5")
+    vol0, slope = _f(values, "vol_bp", 100.0) / 1e4, _f(values, "vol_slope_bp", -2.0) / 1e4
+
+    def df(t: float) -> float:
+        return math.exp(-(long + (short - long) * math.exp(-t / 5.0)) * t)
+
+    dates = [first + i for i in range(int(round(end - first)))]
+    atm = forward_swap(df, first, end)[0]
+    strike = atm if _s(values, "strike", "").strip() == "" else _f(values, "strike", atm)
+    vols = [vol0 + slope * (t - first) for t in dates]
+    if min(vols) <= 0.0:
+        raise InputError("the vol slope drives a normal vol to zero or below; flatten it")
+
+    def price(a: float) -> dict[str, Any]:
+        model = calibrate_coterminal(df, dates, end, strike, vols, mean_reversion=a)
+        return bermudan_swaption(model, df, dates, end, strike, payer=payer)
+
+    out = price(reversion)
+    sweep = [0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.15]
+    return {
+        **out,
+        "strike": strike,
+        "atm": atm,
+        "side": "payer" if payer else "receiver",
+        "mean_reversion": reversion,
+        "forwards": [forward_swap(df, t, end)[0] for t in dates],
+        "normal_vols": vols,
+        "sweep": {"mean_reversion": sweep, "price": [price(a)["price"] for a in sweep]},
+    }
 
 
 def _demo_book() -> Book:
@@ -966,6 +1055,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self._json(risk_payload(qs))
                 elif path == "/api/chain":
                     self._json(chain_payload(qs))
+                elif path == "/api/bermudan":
+                    self._json(bermudan_payload(qs))
                 elif path == "/api/exotics":
                     self._json(exotics_payload(qs))
                 elif path == "/api/quote":
@@ -1010,6 +1101,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._json(risk_payload(body))
             elif parsed.path == "/api/chain":
                 self._json(chain_payload(body))
+            elif parsed.path == "/api/bermudan":
+                self._json(bermudan_payload(body))
             elif parsed.path == "/api/exotics":
                 self._json(exotics_payload(body))
             elif parsed.path == "/api/quote":
@@ -1066,6 +1159,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             "models": "models.html",
             "chain": "chain.html",
             "exotics": "exotics.html",
+            "bermudan": "bermudan.html",
             "surface": "surface.html",
             "connect": "index.html",
             "manifest.json": "manifest.json",

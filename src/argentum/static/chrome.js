@@ -6,6 +6,7 @@ const ARGENTUM_LINKS = [
   ["/surface", "Surface"],
   ["/heston", "Heston"],
   ["/rates", "Rates"],
+  ["/bermudan", "Bermudan"],
   ["/bond", "Bond"],
   ["/credit", "Credit"],
   ["/models", "Models"],

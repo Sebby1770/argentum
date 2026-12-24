@@ -101,3 +101,36 @@ def test_exotics_payload_and_essvi_on_the_chain_page():
     chain = chain_payload({"models": "heston"})
     assert chain["essvi"]["rmse_vol"] < chain["ssvi"]["rmse_vol"]
     assert chain["essvi"]["certificate"]["arbitrage_free"] and "essvi_iv" in chain["slices"][0]
+
+
+def test_chain_payload_rough_bergomi_and_roughness():
+    from argentum.studio import chain_payload
+
+    out = chain_payload({"models": ["rough_bergomi", "heston"]})
+    json.dumps(out, allow_nan=False)
+    assert [f["family"] for f in out["fits"]] == ["heston", "rough_bergomi"]  # not ranked: other quotes
+    drawn = [v for v in out["slices"][0]["models"]["rough_bergomi"] if v is not None]
+    assert drawn and min(drawn) > 0.05  # no collapse to zero in the wings
+    rough = [f for f in out["fits"] if f["family"] == "rough_bergomi"][0]
+    assert 0.0 < rough["params"]["H"] <= 0.5 and rough["rmse_vol"] < 0.01
+    heston = out["fits"][0]
+    assert rough["note"] and rough["n_quotes"] < heston["n_quotes"]
+    same = {f["family"]: f["rmse_vol"] for f in rough["same_quotes"]}
+    assert set(same) == {"heston"} and 0.0 < same["heston"] < heston["rmse_vol"]  # scored on the easier quotes too
+    assert 0.0 < out["roughness"]["implied_hurst"] < 0.5
+    assert "rough_bergomi" in out["slices"][0]["models"] and "rough_bergomi" not in out["slices"][-1]["models"]
+
+
+def test_bermudan_payload():
+    from argentum.studio import bermudan_payload
+
+    out = bermudan_payload({})
+    json.dumps(out, allow_nan=False)
+    assert out["price"] > out["best_european"] > 0 and out["strike"] == out["atm"]
+    assert out["sweep"]["price"] == sorted(out["sweep"]["price"])
+    assert len(out["boundary"]) == len(out["europeans"]) == len(out["forwards"]) == 9
+    receiver = bermudan_payload({"side": "receiver", "strike": "0.035", "mean_reversion": "0.05"})
+    assert receiver["side"] == "receiver" and receiver["strike"] == 0.035
+    for bad in ({"end": "60"}, {"end": "4.5"}, {"vol_slope_bp": "-50"}, {"mean_reversion": "2"}, {"first": "nan"}):
+        with pytest.raises(InputError):
+            bermudan_payload(bad)

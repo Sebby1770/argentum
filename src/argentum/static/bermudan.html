@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Price a Bermudan swaption in a Hull–White model calibrated exactly to every co-terminal European, with its exercise boundary — locally in Argentum Studio." />
+    <title>Bermudan — Argentum</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <a class="wordmark" href="/"><span class="bar" aria-hidden="true"></span>Argentum</a>
+      <nav aria-label="Studio"></nav>
+    </header>
+    <main class="wrap desk" id="main">
+      <form class="panel" id="form">
+        <p class="eyebrow">Hull–White · LGM</p>
+        <h1 class="desk-title">The right to wait.</h1>
+        <p class="note">A Bermudan swaption can be exercised into the same swap once a year. The model reprices every European you see in the table exactly; what is left over, the switch value, is the price of choosing when.</p>
+        <label>Side
+          <select name="side"><option value="payer">Payer (pay fixed)</option><option value="receiver">Receiver (receive fixed)</option></select>
+        </label>
+        <label>First exercise (years) <input name="first" type="number" step="any" min="0.25" value="1" /></label>
+        <label>Swap ends (years) <input name="end" type="number" step="any" max="40" value="10" /></label>
+        <label>Strike (blank = at the money) <input name="strike" type="number" step="any" placeholder="ATM" /></label>
+        <fieldset class="params">
+          <legend>Market</legend>
+          <label>Short zero rate <input name="short" type="number" step="any" value="0.03" /></label>
+          <label>Long zero rate <input name="long" type="number" step="any" value="0.04" /></label>
+          <label>Normal vol, first date (bp) <input name="vol_bp" type="number" step="any" value="100" /></label>
+          <label>Vol change per year (bp) <input name="vol_slope_bp" type="number" step="any" value="-2" /></label>
+        </fieldset>
+        <label>Mean reversion <input name="mean_reversion" type="number" step="0.01" min="0" max="0.5" value="0.03" /></label>
+        <button class="btn" type="submit">Price the Bermudan</button>
+        <p class="note">Curve and vols are your inputs, not market data. Single curve, semiannual fixed leg.</p>
+        <p class="err" id="err" role="alert"></p>
+      </form>
+      <div>
+        <div class="metrics" id="metrics"></div>
+        <h2 class="sub">When to exercise</h2>
+        <canvas class="chart" id="boundary" width="900" height="280" aria-label="Critical swap rate and forward swap rate at each exercise date"></canvas>
+        <p class="note" id="summary"></p>
+        <h2 class="sub">Price against mean reversion</h2>
+        <canvas class="chart" id="sweep" width="900" height="220" aria-label="Bermudan price against mean reversion with every European held fixed"></canvas>
+        <p class="note">Every point reprices the same Europeans. Faster mean reversion makes future swap rates less alike, so choosing between dates is worth more.</p>
+        <h2 class="sub">Co-terminal swaptions</h2>
+        <div class="table-scroll"><table class="data" id="table"></table></div>
+      </div>
+    </main>
+    <footer>Argentum Bermudan · exact Gaussian rollback · Jamshidian Europeans · co-terminal calibration</footer>
+    <script src="/chrome.js"></script>
+    <script src="/charts.js"></script>
+    <script src="/bermudan.js"></script>
+  </body>
+</html>

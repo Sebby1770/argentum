@@ -141,10 +141,18 @@ def payoff(spec: ExoticSpec, paths: np.ndarray) -> np.ndarray:
     return paths[:, 0] * np.maximum(coupon, spec.global_floor)
 
 
-def price_on_paths(spec: ExoticSpec, paths: np.ndarray, rate: float) -> tuple[float, float]:
-    """Discounted Monte Carlo price and its standard error."""
-    disc = math.exp(-rate * spec.texp) * payoff(spec, paths)
-    return float(disc.mean()), float(disc.std(ddof=1) / math.sqrt(disc.size))
+def price_on_paths(
+    spec: ExoticSpec, paths: np.ndarray, rate: float, *, antithetic: bool = False
+) -> tuple[float, float]:
+    """Discounted Monte Carlo price and its standard error.
+
+    Set ``antithetic`` when the second half of ``paths`` mirrors the first, as
+    :func:`~argentum.engines.paths.gbm_paths` and
+    :func:`~argentum.engines.paths.local_vol_paths` do by default.
+    """
+    from argentum.engines.montecarlo import mean_and_error
+
+    return mean_and_error(math.exp(-rate * spec.texp) * payoff(spec, paths), antithetic=antithetic)
 
 
 MODEL_LABELS = {
@@ -178,6 +186,7 @@ def model_risk(
     the exotic informative.
     """
     from argentum.calibration.cos import calibrate_model
+    from argentum.engines.montecarlo import mean_and_error
     from argentum.engines.paths import model_paths
     from argentum.engines.slv import calibrate_slv, slv_paths
     from argentum.models.charfn import BlackScholesCF, HestonCF
@@ -225,16 +234,19 @@ def model_risk(
             paths = slv_paths(model, chain.spot, chain.rate, chain.div, n_paths=n_paths, n_steps=steps, seed=seed)
         else:
             paths = model_paths(model, chain.spot, chain.rate, chain.div, spec.texp, n_paths=n_paths, n_steps=steps, seed=seed)
-        px, se = price_on_paths(spec, paths, chain.rate)
+        # GBM and local-vol paths come in mirrored halves; the variance schemes draw independently.
+        paired = name in ("black_scholes", "local_vol")
+        px, se = price_on_paths(spec, paths, chain.rate, antithetic=paired)
         van = math.exp(-chain.rate * spec.texp) * np.maximum(omega * (paths[:, -1] - spec.strike), 0.0)
+        van_px, van_se = mean_and_error(van, antithetic=paired)
         rows.append(
             {
                 "model": name,
                 "label": label,
                 "price": px,
                 "std_error": se,
-                "vanilla": float(van.mean()),
-                "vanilla_std_error": float(van.std(ddof=1) / math.sqrt(van.size)),
+                "vanilla": van_px,
+                "vanilla_std_error": van_se,
                 "calibration": calib,
             }
         )

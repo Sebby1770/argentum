@@ -7,6 +7,7 @@ const legend = document.querySelector("#legend");
 const smileCanvas = document.querySelector("#smile");
 const localCanvas = document.querySelector("#local");
 const fitsTable = document.querySelector("#fits");
+const fitsNote = document.querySelector("#fits-note");
 const arbTable = document.querySelector("#arb");
 const varianceTable = document.querySelector("#variance");
 const fileInput = document.querySelector("#chain-file");
@@ -22,6 +23,7 @@ const COLORS = {
   nig: "#a68fc4",
   heston: "#d67860",
   bates: "#7fb0d6",
+  rough_bergomi: "#9ed37a",
 };
 const LABELS = {
   quotes: "Quotes",
@@ -33,6 +35,7 @@ const LABELS = {
   nig: "NIG",
   heston: "Heston",
   bates: "Bates",
+  rough_bergomi: "Rough Bergomi",
 };
 
 let rows = null;
@@ -173,12 +176,23 @@ function paintTables(data) {
     const params = Object.entries(fit.params)
       .map(([k, v]) => `${k} ${Number(v).toPrecision(3)}`)
       .join(" · ");
-    rowsOut.push([LABELS[fit.family] || fit.family, vp(fit.rmse_vol), vp(fit.max_abs_vol_error), String(fit.n_quotes), String(fit.n_below_precision), params]);
+    const name = LABELS[fit.family] || fit.family;
+    rowsOut.push([fit.note ? `${name} (${fit.note})` : name, vp(fit.rmse_vol), vp(fit.max_abs_vol_error), String(fit.n_quotes), String(fit.n_below_precision), params]);
   }
   for (const values of rowsOut) {
     const tr = document.createElement("tr");
     cells(tr, "td", values);
     fitsTable.appendChild(tr);
+  }
+
+  const partial = data.fits.find((fit) => fit.same_quotes);
+  fitsNote.hidden = !partial;
+  if (partial) {
+    const others = partial.same_quotes.map((o) => `${LABELS[o.family] || o.family} ${vp(o.rmse_vol)}`).join(", ");
+    fitsNote.textContent =
+      `${LABELS[partial.family]} is fitted only to the ${partial.n_quotes} quotes with T ≤ ${partial.max_texp} y ` +
+      `within ${partial.max_sd} standard deviations of the forward, so its error is not comparable with the rows above.` +
+      (others ? ` On those same quotes: ${others}.` : "");
   }
 
   varianceTable.replaceChildren();
@@ -237,9 +251,10 @@ async function run() {
     metric("Quotes", String(payload.n_quotes)),
     metric("Arbitrage", payload.arbitrage.arbitrage_free ? "none" : `${payload.arbitrage.n_violations} found`),
     metric("eSSVI RMSE", payload.essvi ? vp(payload.essvi.rmse_vol) : "—"),
+    metric("ATM skew decay", payload.roughness ? `T^${payload.roughness.power_law_exponent.toFixed(2)}` : "—"),
     metric("Surface certificate", cert ? (cert.arbitrage_free && cert.butterfly_condition ? "arbitrage-free" : "check") : "—")
   );
-  const best = payload.fits[0];
+  const best = payload.fits.find((fit) => !fit.note); // a partial fit is not ranked against full ones
   summary.textContent =
     `Source: ${payload.source}. ${payload.expiries.length} expiries` +
     (payload.n_dropped ? `, ${payload.n_dropped} quote${payload.n_dropped === 1 ? "" : "s"} dropped` : "") +

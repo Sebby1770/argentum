@@ -25,6 +25,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from argentum.engines.montecarlo import mean_and_error
 from argentum.errors import InputError
 from argentum.types import OptionType, require_finite, require_non_negative, require_positive
 
@@ -115,13 +116,15 @@ def lsm_price(
     *,
     degree: int = 3,
     scale: float = 1.0,
+    antithetic: bool = False,
 ) -> tuple[float, float, float]:
     """``(lower_bound, std_error, in_sample)`` from two independent path sets.
 
     ``paths[:, 0]`` is today; columns are equally spaced exercise dates;
     ``exercise(s)`` returns the payoff of exercising at state ``s``;
     ``df_step`` is the one-period discount factor; ``scale`` normalises the
-    regression state (use the strike).
+    regression state (use the strike). Set ``antithetic`` when the second half
+    of ``price_paths`` mirrors the first, as :func:`gbm_paths` does by default.
     """
     if fit_paths.ndim != 2 or price_paths.ndim != 2 or fit_paths.shape[1] != price_paths.shape[1]:
         raise InputError("path sets must be 2-D with the same number of dates")
@@ -134,9 +137,9 @@ def lsm_price(
     cash = _apply_policy(price_paths, exercise, df_step, degree, scale, coefs)
     # Exercising today is always available.
     now = float(exercise(price_paths[:1, 0])[0])
-    lower = max(float(cash.mean()), now)
+    mean, se = mean_and_error(cash, antithetic=antithetic)
+    lower = max(mean, now)
     in_sample = max(float(in_sample_cash.mean()), now)
-    se = float(cash.std(ddof=1) / math.sqrt(cash.size))
     return lower, se, in_sample
 
 
@@ -203,6 +206,6 @@ def lsm_american(
     fit = gbm_paths(spot, rate, div, vol, texp, n_paths, n_steps, rng)
     test = gbm_paths(spot, rate, div, vol, texp, n_paths, n_steps, rng)
     df_step = math.exp(-rate * texp / n_steps)
-    lower, se, in_sample = lsm_price(fit, test, exercise, df_step, degree=degree, scale=strike)
+    lower, se, in_sample = lsm_price(fit, test, exercise, df_step, degree=degree, scale=strike, antithetic=True)
     european = float((exercise(test[:, -1]) * math.exp(-rate * texp)).mean())
     return LSMResult(lower, se, in_sample, european, int(test.shape[0]), n_steps)

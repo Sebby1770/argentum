@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.0.0 — 2026-12-24
+
+Rough volatility and Bermudan swaptions. No breaking API changes.
+
+### Added
+- `models.lgm`: one-factor Hull–White in Hagan's LGM form. `bermudan_swaption`
+  rolls back between exercise dates by one exact Gaussian convolution (no time
+  stepping) and returns the price, the co-terminal Europeans, the switch value
+  and the critical swap rate at each date. `european_swaption` uses Jamshidian.
+- `calibrate_hull_white` fits (a, σ) to a swaption grid in normal vol;
+  `calibrate_coterminal` reprices every co-terminal European exactly for a given
+  mean reversion.
+- `models.rough`: rough Bergomi with the Bennedsen–Lunde–Pakkanen hybrid scheme.
+  `rbergomi_smile` prices by conditional Monte Carlo on a separate time grid per
+  expiry; `atm_skew_term_structure` fits the ATM skew's power law and the Hurst
+  exponent it would imply; `calibrate_rbergomi` fits (H, η, ρ) to a chain's short
+  end.
+- Studio: **Bermudan** page and `/api/bermudan`; optional Rough Bergomi fit and an
+  ATM-skew decay metric on the Chain page.
+- `engines.montecarlo.mean_and_error`: a mean and its standard error, with
+  antithetic pairs handled correctly.
+
+### Fixed
+- Standard errors from `gbm_european`, `lsm_american` and the Black–Scholes and
+  local-vol rows of `model_risk` treated antithetic pairs as independent, so they
+  came out too wide: 1.35× for an at-the-money call, 1.5× for an American put,
+  2.1× for a lookback. Prices are unchanged. `lsm_price` and `price_on_paths`
+  accept `antithetic=True` for your own mirrored paths.
+- `variance_swap_strike` failed on NumPy 1.x, which the package supports from
+  1.24. CI now runs the tests on that version too.
+
 ## 1.9.0 — 2026-12-04
 
 Stochastic local vol and model-free variance.

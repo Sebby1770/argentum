@@ -112,8 +112,8 @@ browser access and additional Host names remain opt-in.
 | Rates | Deposits, FRAs, vanilla IRS (dual curve), caps/floors, European swaptions | Log-discount bootstrap, Black-76, Bachelier, SABR |
 | Credit | CDS (protection, risky PV01, par, SNAC-style upfront) | Piecewise-constant hazard |
 | Bonds | Fixed, zero; dirty/clean, YTM, Mac/Mod duration, convexity, Z-spread | Discount curve + analytic YTM |
-| Vol | Sticky-strike surface, SABR smile, raw SVI, Heston | Hagan 2002, Gatheral, Fang–Oosterlee COS |
-| IR exotics | European ZBO under Hull–White 1F | Jamshidian |
+| Vol | Sticky-strike surface, SABR smile, raw SVI, SSVI / eSSVI, Heston, stochastic local vol, rough Bergomi | Hagan 2002, Gatheral, Fang–Oosterlee COS, particle method, hybrid scheme + conditional MC |
+| IR exotics | European ZBO and Bermudan swaptions under Hull–White 1F | Jamshidian, exact Gaussian rollback (LGM) |
 
 ## Design rules
 
@@ -277,6 +277,54 @@ overstates knock-outs and understates digitals, and local vol's flattening
 forward skew undervalues the cliquet relative to stochastic vol. Studio's
 **Exotics** page draws the same table with error bars.
 
+## Bermudan swaptions
+
+```python
+import math
+from argentum.models.lgm import bermudan_swaption, calibrate_coterminal, forward_swap
+
+df = lambda t: math.exp(-0.035 * t)
+dates = [1, 2, 3, 4, 5, 6, 7, 8, 9]                      # exercise yearly into a swap ending at 10y
+strike = forward_swap(df, 1, 10)[0]
+model = calibrate_coterminal(df, dates, 10, strike, [0.0100] * 9, mean_reversion=0.03)
+deal = bermudan_swaption(model, df, dates, 10, strike)
+deal["price"], deal["best_european"], deal["switch_value"], deal["boundary"][0]["critical_rate"]
+```
+
+The model reprices all nine co-terminal Europeans exactly, so what is left,
+the switch value, depends only on mean reversion. Prices agree with
+Longstaff–Schwartz (0.00 ± 0.08 bp over eight seeds) and with the library's
+separate zero-bond option formula to rounding error. Single curve, regular
+periods in year fractions.
+
+## Rough volatility
+
+```python
+from argentum.chain import demo_chain
+from argentum.models.rough import atm_skew_term_structure, calibrate_rbergomi
+from argentum.models.ssvi import fit_essvi
+
+chain = demo_chain()
+surface = fit_essvi(chain.log_moneyness, chain.texp, chain.iv)
+atm_skew_term_structure(surface, [0.08, 0.25, 0.5])["implied_hurst"]
+rough = calibrate_rbergomi(chain, surface, max_texp=0.6)      # H, eta, rho by Monte Carlo
+```
+
+Rough Bergomi makes the short-dated skew grow like T^(H−½). Smiles are priced
+by conditional Monte Carlo, with a separate time grid for each expiry: rough
+paths converge slowly in the step, and ten steps leave a one-month smile up to
+a vol point out. Fitted to a chain the model generated, calibration recovers
+H = 0.1 to within 0.01 and ρ = −0.85 to within 0.06.
+
+The bundled chain comes from a *jump* model, and there rough Bergomi is not the
+best fit: 0.5 vol points on the 25 short-end quotes it uses, against 0.3 for
+Heston and 0.2 for Bates calibrated to the same quotes. It skips quotes more
+than three standard deviations from the forward, where too few simulated paths
+land to fit them reliably, and reports how many.
+
+`implied_hurst` is the H a rough model would need to match the skew. It is not
+evidence of rough volatility: the bundled chain has none and still reads 0.06.
+
 ## CLI
 
 ```text
@@ -298,7 +346,7 @@ src/argentum/
   time/             Date, Period, calendars, ISDA day counts, schedules
   math/             N(x), solvers, interpolation, Sobol, Thomas, quadrature
   termstructures/   yield curve, bootstrap, vol surface, hazard
-  models/           BSM (+ vectorised chains), Black, Bachelier, SABR, SVI, COS engine
+  models/           BSM (+ vectorised chains), Black, Bachelier, SABR, SVI, SSVI, rough Bergomi, LGM, COS engine
                     (Heston, Bates, Merton, VG, NIG), HW, trees, BS 1993/2002, exotics
   engines/          finite difference, Monte Carlo, Longstaff–Schwartz, local-vol / SLV / Heston / Bates paths
   instruments/      bond, swap, option, cap/floor, swaption, CDS, FX
@@ -309,7 +357,7 @@ src/argentum/
   chain.py          option chains: load, implied vols, static-arbitrage scan
   exotics.py        barrier / Asian / lookback / cliquet / digital payoffs and model_risk
   varswap.py        model-free variance-swap strikes (surface integral, VIX-style)
-  studio.py         local desk (Front, lab, smile, models, chain, exotics, book + VaR, watch, tape)
+  studio.py         local desk (Front, lab, smile, models, chain, exotics, Bermudan, book + VaR, watch, tape)
   static/           packaged Studio HTML, CSS, JavaScript, and media
 ```
 

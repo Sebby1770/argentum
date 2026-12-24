@@ -38,6 +38,7 @@
           <label class="check"><input type="checkbox" name="models" value="variance_gamma" /> Variance Gamma</label>
           <label class="check"><input type="checkbox" name="models" value="nig" /> NIG</label>
           <label class="check"><input type="checkbox" name="models" value="black_scholes" /> Black–Scholes</label>
+          <label class="check"><input type="checkbox" name="models" value="rough_bergomi" /> Rough Bergomi (short end, ~5 s)</label>
         </fieldset>
         <div class="cta-row compact">
           <button class="btn" type="submit">Fit the chain</button>
@@ -57,6 +58,7 @@
         <canvas class="chart" id="local" width="900" height="240" aria-label="Dupire local volatility and SSVI implied volatility for the selected expiry"></canvas>
         <h2 class="sub">Model fits</h2>
         <div class="table-scroll"><table class="data" id="fits"></table></div>
+        <p class="note" id="fits-note" hidden></p>
         <h2 class="sub">Variance-swap strikes</h2>
         <div class="table-scroll"><table class="data" id="variance"></table></div>
         <h2 class="sub">Static arbitrage in the quotes</h2>
